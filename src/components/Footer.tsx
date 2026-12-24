@@ -103,7 +103,7 @@ export function Footer() {
         <Link to="/" aria-label={`${store.name}, home`} className="display mt-14 block whitespace-nowrap text-[18.5vw] leading-[0.95] text-white sm:text-[min(10.4vw,9.3rem)] lg:mt-20">
           Chauhan <br className="sm:hidden" />Computers
         </Link>
-        <div className="mt-8 flex flex-wrap justify-between gap-3 text-sm text-ink-muted">
+        <div className="mt-8 flex flex-wrap gap-x-8 gap-y-2 pr-16 text-sm text-ink-muted">
           <p>© {new Date().getFullYear()} {store.name}, Jaipur</p>
           <p>
             Designed by <a href="https://standalonecoders.com" target="_blank" rel="noopener noreferrer" className="text-white underline-offset-4 hover:underline">standalonecoders.com</a>
