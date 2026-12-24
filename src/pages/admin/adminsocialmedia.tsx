@@ -1,94 +1,75 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Pencil, Plus, Share2, Trash2 } from "lucide-react";
+import { FormField } from "@/components/form-field";
+import { SocialIcon } from "@/components/icons";
+import { Confirm, EmptyState, FormSheet, IconButton, PageHeader, Panel, QueryView, SelectField } from "@/components/panel/ui";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { useAction, useApi } from "@/hooks/use-panel";
 import { api } from "@/integrations/supabase/client";
-import { toast } from "sonner";
-import { Plus, Trash2, ExternalLink, GripVertical } from "lucide-react";
 
-const platformOptions = [
-  { name: "Instagram", icon: "instagram" },
-  { name: "Facebook", icon: "facebook" },
-  { name: "YouTube", icon: "youtube" },
-  { name: "X (Twitter)", icon: "twitter" },
-  { name: "LinkedIn", icon: "linkedin" },
-];
+interface SocialLink {
+  id: string;
+  platform: string;
+  url: string;
+  icon_name: string;
+  is_active: boolean;
+}
+
+const PLATFORMS = [["Instagram", "instagram"], ["Facebook", "facebook"], ["YouTube", "youtube"], ["X (Twitter)", "twitter"], ["LinkedIn", "linkedin"], ["WhatsApp", "whatsapp"]];
+const REFRESH = ["social-links", "social-media-links"];
 
 export default function AdminSocialMedia() {
-  const queryClient = useQueryClient();
-  const [showAdd, setShowAdd] = useState(false);
-  const [newPlatform, setNewPlatform] = useState("Instagram");
-  const [newUrl, setNewUrl] = useState("");
-
-  const { data: links = [], isLoading } = useQuery({
-    queryKey: ["admin-social-links"],
-    queryFn: () => api.get("/social-links"),
-  });
-
-  const addLink = useMutation({
-    mutationFn: () => {
-      const opt = platformOptions.find(p => p.name === newPlatform);
-      return api.post("/social-links", { platform: newPlatform, url: newUrl, icon_name: opt?.icon || "", display_order: (links as any[]).length + 1 });
-    },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["admin-social-links"] }); toast.success("Social link added"); setNewUrl(""); setShowAdd(false); },
-    onError: () => toast.error("Failed to add link"),
-  });
-
-  const toggleActive = useMutation({
-    mutationFn: ({ id, is_active }: { id: string; is_active: boolean }) => api.put(`/social-links/${id}`, { is_active: !is_active }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin-social-links"] }),
-  });
-
-  const deleteLink = useMutation({
-    mutationFn: (id: string) => api.delete(`/social-links/${id}`),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["admin-social-links"] }); toast.success("Link deleted"); },
-  });
+  const [editing, setEditing] = useState<SocialLink | "new" | null>(null);
+  const query = useApi<SocialLink[]>("social-links", "/social-links");
+  const toggle = useAction<SocialLink>({ run: (l) => api.put(`/social-links/${l.id}`, { is_active: !l.is_active }), refresh: REFRESH, success: (l) => `${l.platform} ${l.is_active ? "hidden" : "shown"}` });
+  const remove = useAction<string>({ run: (id) => api.delete(`/social-links/${id}`), refresh: REFRESH, success: "Link deleted" });
 
   return (
-    <div className="space-y-4 md:space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl md:text-2xl font-bold text-foreground">Social Media</h1>
-        <button onClick={() => setShowAdd(!showAdd)} className="flex items-center gap-1.5 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-xs font-semibold">
-          <Plus className="w-4 h-4" /> Add Link
-        </button>
-      </div>
+    <>
+      <PageHeader title="Social links" intro="Icons at the bottom of every page on the shop."><Button onClick={() => setEditing("new")}><Plus /> Add link</Button></PageHeader>
+      <Panel flush>
+        <QueryView queries={[query]}>
+          {query.data?.length ? (
+            <ul className="divide-y">
+              {query.data.map((l) => (
+                <li key={l.id} className="flex items-center gap-3 px-4 py-3 sm:gap-4 sm:px-5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink text-white"><SocialIcon name={l.icon_name || l.platform.toLowerCase()} /></span>
+                  <div className={`min-w-0 flex-1 ${l.is_active ? "" : "opacity-55"}`}>
+                    <p className="font-semibold">{l.platform}</p>
+                    <a href={l.url} target="_blank" rel="noopener noreferrer" className="block truncate text-sm text-muted-foreground underline-offset-4 hover:underline">{l.url}</a>
+                  </div>
+                  <Switch checked={l.is_active} disabled={toggle.isPending} aria-label={`Show ${l.platform}`} onCheckedChange={() => toggle.mutate(l)} />
+                  <div className="flex">
+                    <IconButton icon={Pencil} label={`Edit ${l.platform}`} onClick={() => setEditing(l)} />
+                    <Confirm title={`Delete the ${l.platform} link?`} text="You can add it again later." onConfirm={() => remove.mutate(l.id)}><IconButton icon={Trash2} label={`Delete ${l.platform}`} danger /></Confirm>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : <EmptyState icon={Share2} title="No links yet" text="Add your Instagram or Facebook page so shoppers can find it." />}
+        </QueryView>
+      </Panel>
+      {editing && <LinkForm key={editing === "new" ? "new" : editing.id} link={editing === "new" ? null : editing} order={(query.data?.length || 0) + 1} onClose={() => setEditing(null)} />}
+    </>
+  );
+}
 
-      {showAdd && (
-        <div className="bg-card border border-border rounded-xl p-4 space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-medium text-muted-foreground mb-1 block">Platform</label>
-              <select value={newPlatform} onChange={e => setNewPlatform(e.target.value)} className="w-full px-3 py-2 bg-background rounded-lg text-sm border border-border">
-                {platformOptions.map(p => <option key={p.name} value={p.name}>{p.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-medium text-muted-foreground mb-1 block">URL</label>
-              <input type="url" value={newUrl} onChange={e => setNewUrl(e.target.value)} placeholder="https://..." className="w-full px-3 py-2 bg-background rounded-lg text-sm border border-border" />
-            </div>
-          </div>
-          <button onClick={() => addLink.mutate()} disabled={!newUrl || addLink.isPending} className="px-4 py-2 bg-primary text-primary-foreground rounded-lg text-xs font-semibold disabled:opacity-50">Save</button>
-        </div>
-      )}
-
-      <div className="space-y-2">
-        {isLoading ? <p className="text-sm text-muted-foreground">Loading...</p> : (links as any[]).length === 0 ? (
-          <p className="text-sm text-muted-foreground">No social media links configured.</p>
-        ) : (links as any[]).map((link: any) => (
-          <div key={link.id} className="bg-card border border-border rounded-xl p-4 flex items-center gap-3">
-            <GripVertical className="w-4 h-4 text-muted-foreground shrink-0" />
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold text-foreground">{link.platform}</p>
-              <a href={link.url} target="_blank" rel="noopener noreferrer" className="text-xs text-primary hover:underline truncate block">{link.url}</a>
-            </div>
-            <div className="flex items-center gap-2">
-              <button onClick={() => toggleActive.mutate({ id: link.id, is_active: link.is_active })} className={`w-10 h-5 rounded-full transition-colors ${link.is_active ? "bg-primary" : "bg-muted"}`}>
-                <div className={`w-4 h-4 rounded-full bg-card shadow-sm transition-transform ${link.is_active ? "translate-x-5" : "translate-x-0.5"}`} />
-              </button>
-              <a href={link.url} target="_blank" rel="noopener noreferrer" className="p-1.5 text-muted-foreground hover:text-foreground"><ExternalLink className="w-4 h-4" /></a>
-              <button onClick={() => deleteLink.mutate(link.id)} className="p-1.5 text-muted-foreground hover:text-destructive"><Trash2 className="w-4 h-4" /></button>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+function LinkForm({ link, order, onClose }: { link: SocialLink | null; order: number; onClose: () => void }) {
+  const [platform, setPlatform] = useState(PLATFORMS[0][0]);
+  const [url, setUrl] = useState(link?.url || "");
+  const [tried, setTried] = useState(false);
+  const valid = /^https?:\/\/\S+\.\S+/.test(url.trim());
+  const save = useAction({
+    run: () => link ? api.put(`/social-links/${link.id}`, { url: url.trim() })
+      : api.post("/social-links", { platform, url: url.trim(), icon_name: PLATFORMS.find(([name]) => name === platform)?.[1], display_order: order }),
+    refresh: REFRESH, success: "Link saved", onDone: onClose,
+  });
+  return (
+    <FormSheet open onClose={onClose} title={link ? `Edit ${link.platform}` : "Add a social link"} pending={save.isPending} onSubmit={() => { setTried(true); if (valid) save.mutate(); }}>
+      {!link && <FormField label="Where"><SelectField value={platform} onChange={(e) => setPlatform(e.target.value)}>{PLATFORMS.map(([name]) => <option key={name}>{name}</option>)}</SelectField></FormField>}
+      <FormField label="Link" hint="Copy it from the address bar on your page." error={tried && !valid ? "Enter a full link that starts with https://" : undefined}><Input type="url" value={url} onChange={(e) => setUrl(e.target.value)} /></FormField>
+    </FormSheet>
   );
 }

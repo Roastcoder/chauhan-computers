@@ -1,59 +1,51 @@
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/integrations/supabase/client";
-import { useAuth } from "@/lib/auth";
-import { CalendarClock } from "lucide-react";
+import { useState } from "react";
+import { CalendarClock, Phone } from "lucide-react";
+import { FollowUp, followUpState, LogCall } from "@/components/panel/LogCall";
+import { EmptyState, PageHeader, Panel, QueryView } from "@/components/panel/ui";
+import { Button } from "@/components/ui/button";
+import { useApi } from "@/hooks/use-panel";
+import { formatPhone } from "@/lib/format";
+import type { Lead } from "@/lib/types";
+
+const SECTIONS = [["overdue", "Overdue"], ["today", "Today"], ["upcoming", "Coming up"]] as const;
 
 export default function TelecallerFollowups() {
-  const { user } = useAuth();
-
-  const { data: leads = [] } = useQuery({
-    queryKey: ["tc-followups", user?.id],
-    queryFn: () => api.get("/leads"),
-    enabled: !!user,
-  });
-
-  const withFollowup = (leads as any[]).filter(l => l.follow_up_at);
-  const today = new Date().toDateString();
-  const todayFollowups = withFollowup.filter(l => new Date(l.follow_up_at).toDateString() === today);
-  const upcoming = withFollowup.filter(l => new Date(l.follow_up_at) > new Date());
+  const [calling, setCalling] = useState<Lead | null>(null);
+  const query = useApi<Lead[]>("leads", "/leads");
+  const leads = (query.data || [])
+    .filter((l) => followUpState(l))
+    .sort((a, b) => new Date(a.follow_up_at!).getTime() - new Date(b.follow_up_at!).getTime());
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-foreground">Follow-ups</h1>
-
-      <div className="bg-card border border-border rounded-xl p-6">
-        <h3 className="text-sm font-semibold text-foreground mb-4 flex items-center gap-2">
-          <CalendarClock className="w-4 h-4 text-primary" /> Today ({todayFollowups.length})
-        </h3>
-        {todayFollowups.length === 0 && <p className="text-xs text-muted-foreground">No follow-ups today</p>}
-        <div className="space-y-2">
-          {todayFollowups.map((lead: any) => (
-            <div key={lead.id} className="flex items-center justify-between bg-background rounded-xl p-4">
-              <div>
-                <p className="text-sm font-medium text-foreground">{lead.name}</p>
-                <p className="text-xs text-muted-foreground">{lead.phone} · {lead.product_interest || "No product"}</p>
-              </div>
-              <a href={`tel:${lead.phone}`} className="px-3 py-1.5 bg-green-600 text-white rounded-lg text-xs font-semibold">Call</a>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="bg-card border border-border rounded-xl p-6">
-        <h3 className="text-sm font-semibold text-foreground mb-4">Upcoming</h3>
-        {upcoming.length === 0 && <p className="text-xs text-muted-foreground">No upcoming follow-ups</p>}
-        <div className="space-y-2">
-          {upcoming.map((lead: any) => (
-            <div key={lead.id} className="flex items-center justify-between bg-background rounded-xl p-4">
-              <div>
-                <p className="text-sm font-medium text-foreground">{lead.name}</p>
-                <p className="text-xs text-muted-foreground">{lead.phone}</p>
-              </div>
-              <span className="text-xs text-muted-foreground">{new Date(lead.follow_up_at).toLocaleDateString()}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
+    <>
+      <PageHeader title="Follow-ups" intro="People you said you'd call back, earliest first." />
+      <QueryView queries={[query]}>
+        {leads.length ? (
+          <div className="space-y-4 lg:space-y-6">
+            {SECTIONS.map(([state, title]) => {
+              const rows = leads.filter((l) => followUpState(l) === state);
+              if (!rows.length) return null;
+              return (
+                <Panel key={state} title={`${title} (${rows.length})`} flush>
+                  <ul className="divide-y">
+                    {rows.map((lead) => (
+                      <li key={lead.id} className="flex items-center justify-between gap-4 px-5 py-4">
+                        <div className="min-w-0 text-sm">
+                          <p className="text-base font-semibold">{lead.name}</p>
+                          <p className="text-muted-foreground">{[formatPhone(lead.phone), lead.product_interest].filter(Boolean).join(", ")}</p>
+                          <p className="mt-0.5"><FollowUp lead={lead} /></p>
+                        </div>
+                        <Button size="sm" onClick={() => setCalling(lead)} aria-label={`Call ${lead.name}`}><Phone /> Call</Button>
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              );
+            })}
+          </div>
+        ) : <Panel><EmptyState icon={CalendarClock} title="Nothing to follow up" text="Set a “call again” date when you save a call and it will show up here." /></Panel>}
+      </QueryView>
+      <LogCall lead={calling} onClose={() => setCalling(null)} />
+    </>
   );
 }

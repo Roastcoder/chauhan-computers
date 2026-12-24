@@ -20,6 +20,8 @@ interface AuthContextType {
   signIn: (email: string, password: string) => Promise<{ error: any }>;
   signUp: (email: string, password: string, fullName: string, role: AppRole, phone: string) => Promise<{ error: any }>;
   signOut: () => Promise<void>;
+  /** Re-reads the signed-in profile after it has been edited. */
+  refresh: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -62,8 +64,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   };
 
+  const refresh = async () => setUser(await api.get("/auth/me"));
+
   return (
-    <AuthContext.Provider value={{ user, role: user?.role ?? null, profile: user, loading, signIn, signUp, signOut }}>
+    <AuthContext.Provider value={{ user, role: user?.role ?? null, profile: user, loading, signIn, signUp, signOut, refresh }}>
       {children}
     </AuthContext.Provider>
   );

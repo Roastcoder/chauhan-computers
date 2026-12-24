@@ -10,6 +10,7 @@ import { useServices } from "@/hooks/use-services";
 import { errorMessage } from "@/lib/format";
 import { BudgetFinder } from "@/components/home/BudgetFinder";
 import { Offers } from "@/components/home/Offers";
+import { Reels } from "@/components/home/Reels";
 import { RangeSwitcher } from "@/components/home/RangeSwitcher";
 import { ContactSection } from "@/components/ContactSection";
 import { ProductCard, ProductGridSkeleton, productGrid } from "@/components/ProductCard";
@@ -25,13 +26,6 @@ import mark from "@/assets/logo-mark.png";
 const RATINGS = [
   { name: "Google", score: "4.8", href: "https://www.google.com/search?q=Chauhan+Computers+Jaipur" },
   { name: "JustDial", score: "4.7", href: "https://www.justdial.com/Jaipur/Chauhan-Computers" },
-];
-
-const REELS = [
-  { id: "DWlIY8jD5ji", caption: "Happy customer review" },
-  { id: "DWMHXMdB8qr", caption: "Laptop unboxing" },
-  { id: "DWv6jbmDy2E", caption: "Inside our service desk" },
-  { id: "DWOC_klBekI", caption: "Customer feedback" },
 ];
 
 function Hero() {
@@ -120,17 +114,7 @@ function Proof() {
           ))}
         </ul>
       </div>
-      <ul className="no-scrollbar -mx-4 mt-12 flex snap-x scroll-px-4 gap-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-4 lg:px-0" tabIndex={0} aria-label="Videos from our Instagram">
-        {REELS.map((r) => (
-          <li key={r.id} className="w-[74vw] max-w-[320px] shrink-0 snap-start lg:w-auto lg:max-w-none">
-            <iframe src={`https://www.instagram.com/reel/${r.id}/embed`} title={r.caption} loading="lazy" allowFullScreen
-              allow="encrypted-media; picture-in-picture" className="aspect-[9/16] w-full rounded-lg border-0 bg-white" />
-            <a href={`https://www.instagram.com/reel/${r.id}/`} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-1 font-medium underline-offset-4 hover:underline">
-              {r.caption} <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-            </a>
-          </li>
-        ))}
-      </ul>
+      <Reels />
     </Chapter>
   );
 }

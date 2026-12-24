@@ -1,65 +1,42 @@
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/integrations/supabase/client";
-import { useAuth } from "@/lib/auth";
+import { useState } from "react";
+import { PhoneCall } from "lucide-react";
+import { DataTable } from "@/components/panel/DataTable";
+import { EmptyState, PageHeader, Panel, QueryView, SearchInput, SelectField, StatusBadge, statusLabel, Toolbar } from "@/components/panel/ui";
+import { useApi } from "@/hooks/use-panel";
+import { formatDate, formatPhone } from "@/lib/format";
+import { CALL_OUTCOMES, type Call } from "@/lib/types";
 
 export default function TelecallerCalls() {
-  const { user } = useAuth();
-
-  const { data: calls = [] } = useQuery({
-    queryKey: ["tc-calls", user?.id],
-    queryFn: () => api.get("/calls"),
-    enabled: !!user,
-  });
+  const [search, setSearch] = useState("");
+  const [outcome, setOutcome] = useState("");
+  const query = useApi<Call[]>("calls", "/calls");
+  const calls = query.data || [];
+  const term = search.trim().toLowerCase();
+  const rows = calls.filter((c) => (!outcome || c.outcome === outcome) && (!term || [c.lead_name, c.lead_phone, c.remarks].some((v) => v?.toLowerCase().includes(term))));
 
   return (
-    <div className="space-y-4 md:space-y-6">
-      <h1 className="text-xl md:text-2xl font-bold text-foreground">Call History</h1>
-
-      <div className="hidden md:block bg-card border border-border rounded-xl overflow-hidden">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border">
-              <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Lead</th>
-              <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Date</th>
-              <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Outcome</th>
-              <th className="text-left px-4 py-3 text-xs font-semibold text-muted-foreground">Remarks</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(calls as any[]).length === 0 && <tr><td colSpan={4} className="px-4 py-8 text-center text-muted-foreground">No calls yet</td></tr>}
-            {(calls as any[]).map((call: any) => (
-              <tr key={call.id} className="border-b border-border/50">
-                <td className="px-4 py-3">
-                  <p className="font-medium text-foreground">{call.lead_name || "—"}</p>
-                  <p className="text-xs text-muted-foreground">{call.lead_phone}</p>
-                </td>
-                <td className="px-4 py-3 text-xs text-muted-foreground">{new Date(call.created_at).toLocaleString()}</td>
-                <td className="px-4 py-3">
-                  <span className={`text-[10px] font-semibold px-2 py-1 rounded-full ${call.outcome === "answered" ? "bg-green-500/20 text-green-500" : call.outcome === "callback" ? "bg-yellow-500/20 text-yellow-500" : "bg-muted text-muted-foreground"}`}>{call.outcome.replace("_", " ")}</span>
-                </td>
-                <td className="px-4 py-3 text-xs text-muted-foreground max-w-[200px] truncate">{call.remarks || "—"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="md:hidden space-y-2">
-        {(calls as any[]).length === 0 && <p className="text-center text-muted-foreground py-8">No calls yet</p>}
-        {(calls as any[]).map((call: any) => (
-          <div key={call.id} className="bg-card border border-border rounded-xl p-4">
-            <div className="flex items-start justify-between mb-1.5">
-              <div>
-                <p className="text-sm font-semibold text-foreground">{call.lead_name || "—"}</p>
-                <p className="text-xs text-muted-foreground">{call.lead_phone}</p>
-              </div>
-              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${call.outcome === "answered" ? "bg-green-500/20 text-green-500" : "bg-muted text-muted-foreground"}`}>{call.outcome.replace("_", " ")}</span>
-            </div>
-            <p className="text-[10px] text-muted-foreground">{new Date(call.created_at).toLocaleString()}</p>
-            {call.remarks && <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2">{call.remarks}</p>}
-          </div>
-        ))}
-      </div>
-    </div>
+    <>
+      <PageHeader title="Calls" intro="Every call you've logged, newest first." />
+      <Toolbar>
+        <SearchInput value={search} onChange={setSearch} label="Search name, phone or notes" />
+        <SelectField aria-label="Outcome" wrapClassName="w-full sm:w-48" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
+          <option value="">All outcomes</option>
+          {CALL_OUTCOMES.map((o) => <option key={o} value={o}>{statusLabel(o)}</option>)}
+        </SelectField>
+      </Toolbar>
+      <Panel flush>
+        <QueryView queries={[query]} rows={6}>
+          {rows.length ? (
+            <DataTable label="Calls" rows={rows} rowKey={(c) => c.id} columns={[
+              { header: "Lead", cell: (c) => c.lead_name || "Deleted lead" },
+              { header: "Phone", cell: (c) => <span className="whitespace-nowrap tabular-nums">{formatPhone(c.lead_phone) || "Not available"}</span> },
+              { header: "When", cell: (c) => <span className="whitespace-nowrap">{formatDate(c.created_at, "d MMM, h:mm a")}</span> },
+              { header: "Outcome", cell: (c) => <StatusBadge status={c.outcome} /> },
+              { header: "Notes", cell: (c) => c.remarks || <span className="text-muted-foreground">None</span>, className: "max-w-sm" },
+            ]} />
+          ) : <EmptyState icon={PhoneCall} title={calls.length ? "No calls match" : "No calls yet"} text={calls.length ? "Try another search or outcome." : "Open a lead, call them, and save what happened."} />}
+        </QueryView>
+      </Panel>
+    </>
   );
 }

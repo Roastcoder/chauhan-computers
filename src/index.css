@@ -87,6 +87,11 @@
   body {
     @apply bg-background font-sans text-foreground antialiased;
     line-height: 1.55;
+    overflow-wrap: break-word;
+  }
+  /* A row that scrolls sideways must not stretch the grid column it sits in. */
+  :where(.grid) > :where(*) {
+    min-width: 0;
   }
   h1, h2, h3 {
     @apply font-display;
