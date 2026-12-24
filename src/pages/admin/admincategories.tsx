@@ -1,131 +1,80 @@
-import { useState, useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/integrations/supabase/client";
-import { toast } from "sonner";
-import { GripVertical, Eye, EyeOff, Pencil, Check, X } from "lucide-react";
-import { categories as defaultCategories, accessorySubtypes } from "@/lib/data";
+import { useState } from "react";
+import { ExternalLink, Pencil } from "lucide-react";
+import { FormField } from "@/components/form-field";
+import { FormSheet, IconButton, PageHeader, Panel, QueryView } from "@/components/panel/ui";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { useApi, useSaveSetting, useSettings } from "@/hooks/use-panel";
+import { accessorySubtypes, categories } from "@/lib/data";
+import { plural } from "@/lib/format";
+import type { ProductRow } from "@/lib/types";
 
-const ALL_CATEGORIES = [
-  ...defaultCategories.map(c => ({ value: c.slug, label: c.name, subtitle: c.subtitle })),
-  ...accessorySubtypes.map(s => ({ value: s.value, label: s.label, subtitle: "Accessories" })),
+interface Config {
+  visible: boolean;
+  customLabel: string;
+  customSubtitle: string;
+}
+interface Category extends Config {
+  slug: string;
+}
+
+const GROUPS = [
+  { title: "Main categories", items: categories.map((c) => ({ slug: c.slug, label: c.name, subtitle: c.subtitle || "" })) },
+  { title: "Accessories", items: accessorySubtypes.map((s) => ({ slug: s.value, label: s.label, subtitle: "Accessories" })) },
 ];
 
 export default function AdminCategories() {
-  const queryClient = useQueryClient();
+  const { query, get } = useSettings();
+  const products = useApi<ProductRow[]>("products", "/products/all");
+  const [editing, setEditing] = useState<Category | null>(null);
+  const save = useSaveSetting<Record<string, Config>>("categories_config", "Category saved", () => setEditing(null));
+  const config = get<Record<string, Partial<Config>>>("categories_config", {});
 
-  const { data: settings = [] } = useQuery({
-    queryKey: ["crm-settings"],
-    queryFn: () => api.get("/settings"),
-  });
-
-  const catConfig: Record<string, any> = (settings as any[]).find((s: any) => s.key === "categories_config")?.value || {};
-
-  const [items, setItems] = useState(
-    ALL_CATEGORIES.map(c => ({
-      ...c,
-      visible: catConfig[c.value]?.visible !== false,
-      customLabel: catConfig[c.value]?.customLabel || c.label,
-      customSubtitle: catConfig[c.value]?.customSubtitle || c.subtitle,
-    }))
-  );
-  const [editingIdx, setEditingIdx] = useState<number | null>(null);
-  const [editLabel, setEditLabel] = useState("");
-  const [editSubtitle, setEditSubtitle] = useState("");
-
-  useEffect(() => {
-    if (Object.keys(catConfig).length > 0) {
-      setItems(ALL_CATEGORIES.map(c => ({
-        ...c,
-        visible: catConfig[c.value]?.visible !== false,
-        customLabel: catConfig[c.value]?.customLabel || c.label,
-        customSubtitle: catConfig[c.value]?.customSubtitle || c.subtitle,
-      })));
-    }
-  }, [(settings as any[]).length]);
-
-  const saveMutation = useMutation({
-    mutationFn: (updated: typeof items) => {
-      const val = updated.reduce((acc, item) => ({
-        ...acc,
-        [item.value]: { visible: item.visible, customLabel: item.customLabel, customSubtitle: item.customSubtitle },
-      }), {});
-      return api.put("/settings/categories_config", { value: val });
-    },
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["crm-settings"] }); toast.success("Categories saved"); },
-  });
-
-  const toggleVisible = (idx: number) => {
-    const updated = items.map((item, i) => i === idx ? { ...item, visible: !item.visible } : item);
-    setItems(updated);
-    saveMutation.mutate(updated);
-  };
-
-  const startEdit = (idx: number) => {
-    setEditingIdx(idx);
-    setEditLabel(items[idx].customLabel);
-    setEditSubtitle(items[idx].customSubtitle);
-  };
-
-  const confirmEdit = (idx: number) => {
-    const updated = items.map((item, i) => i === idx ? { ...item, customLabel: editLabel, customSubtitle: editSubtitle } : item);
-    setItems(updated);
-    setEditingIdx(null);
-    saveMutation.mutate(updated);
-  };
-
-  const mainCats = items.filter(i => defaultCategories.some(c => c.slug === i.value));
-  const accCats = items.filter(i => accessorySubtypes.some(s => s.value === i.value));
-
-  const renderRow = (item: typeof items[0], idx: number) => (
-    <div key={item.value} className={`flex items-center gap-3 p-3 rounded-xl border ${item.visible ? "border-border bg-card" : "border-border/40 bg-muted/30 opacity-60"}`}>
-      <GripVertical className="w-4 h-4 text-muted-foreground shrink-0" />
-      <div className="flex-1 min-w-0">
-        {editingIdx === idx ? (
-          <div className="flex flex-col gap-1.5">
-            <input value={editLabel} onChange={e => setEditLabel(e.target.value)} className="px-3 py-1.5 bg-background rounded-lg text-sm border border-border outline-none w-full" placeholder="Display name" />
-            <input value={editSubtitle} onChange={e => setEditSubtitle(e.target.value)} className="px-3 py-1.5 bg-background rounded-lg text-xs border border-border outline-none w-full" placeholder="Subtitle" />
-          </div>
-        ) : (
-          <>
-            <p className="text-sm font-medium text-foreground">{item.customLabel}</p>
-            <p className="text-xs text-muted-foreground">{item.customSubtitle} · <span className="font-mono text-[10px]">/category/{item.value}</span></p>
-          </>
-        )}
-      </div>
-      <div className="flex items-center gap-1 shrink-0">
-        {editingIdx === idx ? (
-          <>
-            <button onClick={() => confirmEdit(idx)} className="p-1.5 rounded-lg text-green-500 hover:bg-green-500/10"><Check className="w-4 h-4" /></button>
-            <button onClick={() => setEditingIdx(null)} className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted"><X className="w-4 h-4" /></button>
-          </>
-        ) : (
-          <>
-            <button onClick={() => startEdit(idx)} className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"><Pencil className="w-3.5 h-3.5" /></button>
-            <button onClick={() => toggleVisible(idx)} className={`p-1.5 rounded-lg ${item.visible ? "text-primary hover:bg-primary/10" : "text-muted-foreground hover:bg-muted"}`}>
-              {item.visible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
-            </button>
-          </>
-        )}
-      </div>
-    </div>
-  );
+  const groups = GROUPS.map((g) => ({
+    title: g.title,
+    items: g.items.map((c): Category => ({
+      slug: c.slug, visible: config[c.slug]?.visible !== false,
+      customLabel: config[c.slug]?.customLabel || c.label, customSubtitle: config[c.slug]?.customSubtitle || c.subtitle,
+    })),
+  }));
+  const put = (changed: Category) => save.mutate(Object.fromEntries(
+    groups.flatMap((g) => g.items).map((c) => (c.slug === changed.slug ? changed : c)).map(({ slug, ...rest }) => [slug, rest]),
+  ));
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Categories</h1>
-        <p className="text-sm text-muted-foreground mt-1">Edit display names, subtitles, and visibility for all categories</p>
-      </div>
-
-      <div className="bg-card border border-border rounded-xl p-5 space-y-3">
-        <h3 className="text-sm font-semibold text-foreground">Main Categories</h3>
-        {mainCats.map(item => renderRow(item, items.indexOf(item)))}
-      </div>
-
-      <div className="bg-card border border-border rounded-xl p-5 space-y-3">
-        <h3 className="text-sm font-semibold text-foreground">Accessory Subtypes</h3>
-        {accCats.map(item => renderRow(item, items.indexOf(item)))}
-      </div>
-    </div>
+    <>
+      <PageHeader title="Categories" intro="How products are grouped. Names and visibility you change here are saved, but the shop doesn't read them yet: the server has to share this setting first." />
+      <QueryView queries={[query]}>
+        <div className="space-y-4 lg:space-y-6">
+          {groups.map((group) => (
+            <Panel key={group.title} title={group.title} flush>
+              <ul className="divide-y">
+                {group.items.map((c) => (
+                  <li key={c.slug} className="flex items-center gap-3 px-5 py-3">
+                    <div className={`min-w-0 flex-1 ${c.visible ? "" : "opacity-55"}`}>
+                      <p className="font-semibold">{c.customLabel}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {products.data ? plural(products.data.filter((p) => p.category === c.slug).length, "product") : c.customSubtitle}
+                      </p>
+                    </div>
+                    <Switch checked={c.visible} disabled={save.isPending} aria-label={`Show ${c.customLabel}`} onCheckedChange={(visible) => put({ ...c, visible })} />
+                    <div className="flex">
+                      <a href={`/category/${c.slug}`} target="_blank" rel="noopener noreferrer" aria-label={`View ${c.customLabel} on the shop`} title="View on the shop" className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground lg:h-9 lg:w-9"><ExternalLink className="h-[18px] w-[18px]" strokeWidth={1.75} /></a>
+                      <IconButton icon={Pencil} label={`Edit ${c.customLabel}`} onClick={() => setEditing(c)} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          ))}
+        </div>
+      </QueryView>
+      {editing && (
+        <FormSheet open onClose={() => setEditing(null)} title="Edit category" text={`/category/${editing.slug}`} pending={save.isPending} onSubmit={() => editing.customLabel.trim() && put(editing)}>
+          <FormField label="Name" error={editing.customLabel.trim() ? undefined : "Enter a name."}><Input value={editing.customLabel} onChange={(e) => setEditing({ ...editing, customLabel: e.target.value })} /></FormField>
+          <FormField label="Short description" optional><Input value={editing.customSubtitle} onChange={(e) => setEditing({ ...editing, customSubtitle: e.target.value })} /></FormField>
+        </FormSheet>
+      )}
+    </>
   );
 }
