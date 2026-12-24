@@ -102,7 +102,7 @@ export default function ProductDetail() {
               {images.length > 1 && (
                 <ul className="no-scrollbar mt-3 flex gap-3 overflow-x-auto p-1">
                   {images.map((src, i) => (
-                    <li key={src}>
+                    <li key={src} className="shrink-0">
                       <button type="button" onClick={() => setIndex(i)} aria-label={`Show picture ${i + 1}`} aria-pressed={i === index}
                         className={`block h-20 w-20 rounded-md bg-canvas p-2 ring-offset-2 ${i === index ? "ring-2 ring-ink" : ""}`}>
                         <img src={src} alt="" className="h-full w-full object-contain mix-blend-multiply" />

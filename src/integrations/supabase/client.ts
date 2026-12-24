@@ -39,3 +39,5 @@ export const api = {
     return data.urls as string[];
   },
 };
+
+export { BASE as API_BASE };

@@ -32,7 +32,7 @@ export function DataTable<T>({ label, rows, columns, rowKey, onOpen, actions, pa
 
   return (
     <>
-      <div className="hidden overflow-x-auto lg:block">
+      <div className="relative hidden overflow-x-auto lg:block">
         <table className="w-full text-sm">
           <caption className="sr-only">{label}</caption>
           <thead>

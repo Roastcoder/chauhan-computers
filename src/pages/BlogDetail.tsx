@@ -46,7 +46,7 @@ export default function BlogDetail() {
             <Button variant="outline" onClick={share}><Share2 aria-hidden="true" /> Share</Button>
           </div>
           {blog.featured_image && <img src={blog.featured_image} alt="" className="mt-8 aspect-[3/2] w-full rounded-lg bg-canvas object-cover lg:aspect-[21/9]" />}
-          <div className="prose prose-lg prose-neutral mx-auto mt-10 max-w-[68ch] prose-headings:font-display prose-headings:font-semibold prose-a:underline-offset-4 prose-img:rounded-lg lg:mt-14 lg:prose-xl"
+          <div className="prose prose-lg prose-neutral mx-auto mt-10 max-w-[68ch] prose-headings:font-display prose-headings:font-semibold prose-a:underline-offset-4 prose-img:rounded-lg prose-table:block prose-table:overflow-x-auto lg:mt-14 lg:prose-xl"
             dangerouslySetInnerHTML={{ __html: toHtml(blog.content || "") }} />
         </div>
       </article>
