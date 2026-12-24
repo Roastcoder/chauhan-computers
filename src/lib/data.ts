@@ -25,6 +25,8 @@ export interface Product {
   rating: number;
   reviews: number;
   badge?: string;
+  stock?: number;
+  createdAt?: string;
 }
 
 export const categories = [

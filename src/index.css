@@ -1,61 +1,79 @@
-@import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Sans:wght@300;400;500;600;700&display=swap');
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource-variable/outfit/wght.css";
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Design tokens
+ * Same system as Hajrix (flat colour chapters, white cards on a soft canvas,
+ * Outfit headings over Inter) in this shop's logo colours: #0e0e0e and #f7f7f7.
+ * Product photos and status labels are the only colour on a page.
+ */
 @layer base {
   :root {
-    --background: 220 20% 97%;
-    --foreground: 224 30% 15%;
+    --background: 0 0% 100%;
+    --foreground: 0 0% 6%;
 
-    --surface: 220 16% 93%;
-    --surface-light: 220 14% 96%;
+    --canvas: 0 0% 97%;
+    --brand-soft: 0 0% 90%;
+    --surface: 0 0% 97%;
+    --surface-light: 0 0% 98%;
 
     --card: 0 0% 100%;
-    --card-foreground: 224 30% 15%;
-
+    --card-foreground: 0 0% 6%;
     --popover: 0 0% 100%;
-    --popover-foreground: 224 30% 15%;
+    --popover-foreground: 0 0% 6%;
 
-    --primary: 217 91% 53%;
+    --primary: 0 0% 6%;
     --primary-foreground: 0 0% 100%;
 
-    --cyan: 192 91% 43%;
+    --cyan: 192 91% 32%;
     --cyan-foreground: 0 0% 100%;
 
-    --secondary: 220 14% 92%;
-    --secondary-foreground: 224 30% 15%;
+    --ink: 0 0% 6%;
+    --ink-soft: 0 0% 13%;
+    --ink-foreground: 0 0% 100%;
+    --ink-muted: 240 1% 74%;
+    --ink-border: 0 0% 25%;
 
-    --muted: 220 14% 92%;
-    --muted-foreground: 220 10% 46%;
+    --secondary: 0 0% 94%;
+    --secondary-foreground: 0 0% 6%;
+    --muted: 0 0% 95%;
+    --muted-foreground: 240 1% 36%;
+    --accent: 0 0% 94%;
+    --accent-foreground: 0 0% 6%;
 
-    --accent: 220 14% 94%;
-    --accent-foreground: 224 30% 15%;
-
-    --destructive: 0 84% 60%;
+    --destructive: 0 72% 44%;
     --destructive-foreground: 0 0% 100%;
+    --danger-soft: 0 80% 96%;
+    --success: 155 84% 24%;
+    --success-soft: 150 50% 93%;
+    --warning: 30 92% 30%;
+    --warning-soft: 42 96% 90%;
+    --info-soft: 0 0% 92%;
 
-    --border: 220 13% 88%;
-    --input: 220 13% 88%;
-    --ring: 217 91% 53%;
+    --border: 0 0% 89%;
+    --input: 0 0% 70%;
+    --ring: 0 0% 6%;
 
-    --radius: 0.75rem;
+    --radius: 1rem;
 
     --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 224 30% 15%;
-    --sidebar-primary: 217 91% 53%;
+    --sidebar-foreground: 0 0% 6%;
+    --sidebar-primary: 0 0% 6%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 14% 95%;
-    --sidebar-accent-foreground: 224 30% 15%;
-    --sidebar-border: 220 13% 90%;
-    --sidebar-ring: 217 91% 60%;
+    --sidebar-accent: 0 0% 96%;
+    --sidebar-accent-foreground: 0 0% 6%;
+    --sidebar-border: 0 0% 91%;
+    --sidebar-ring: 0 0% 6%;
 
-    --text-prose: 220 10% 40%;
-    --shadow-ambient: 0 1px 3px rgba(0,0,0,0.06), 0 4px 12px rgba(0,0,0,0.04);
-    --shadow-elevated: 0 2px 8px rgba(0,0,0,0.08), 0 8px 24px rgba(0,0,0,0.06);
-    --glow-primary: 0 0 30px rgba(37,99,235,0.15);
-    --glow-cyan: 0 0 30px rgba(6,182,212,0.15);
+    --text-prose: 0 0% 28%;
+    --shadow-ambient: 0 1px 2px hsl(0 0% 6% / 0.04), 0 8px 24px hsl(0 0% 6% / 0.04);
+    --shadow-elevated: 0 8px 28px -6px hsl(0 0% 6% / 0.18);
+    --glow-primary: none;
+    --glow-cyan: none;
   }
 }
 
@@ -63,20 +81,80 @@
   * {
     @apply border-border;
   }
-  body {
-    @apply bg-background text-foreground antialiased;
-    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    scroll-behavior: smooth;
+  html {
+    -webkit-text-size-adjust: 100%;
   }
-  h1, h2, h3, h4, h5, h6 {
-    font-family: 'DM Sans', sans-serif;
-    font-weight: 700;
-    letter-spacing: -0.025em;
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    line-height: 1.55;
+  }
+  h1, h2, h3 {
+    @apply font-display;
+    letter-spacing: -0.015em;
     text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+  .on-ink :where(a, button, input, select, textarea, summary):focus-visible {
+    outline-color: hsl(0 0% 100%);
+  }
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), summary, select {
+    cursor: pointer;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-lg border border-foreground/[0.05] bg-card text-card-foreground;
+    box-shadow: var(--shadow-ambient);
+  }
+  /* Page headings on the shop: big, tight, set in Outfit. */
+  .display {
+    @apply font-display font-semibold;
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  .wrap {
+    @apply mx-auto w-full max-w-[1360px] px-4 sm:px-6 lg:px-8;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .safe-area-bottom {
+    padding-bottom: env(safe-area-inset-bottom);
   }
 }
 
 @layer utilities {
+  /* Sections ease in once as they enter; see useReveal. */
+  .reveal-on [data-reveal] {
+    opacity: 0;
+    transform: translateY(24px);
+    transition: opacity 500ms cubic-bezier(0.2, 0.7, 0.2, 1), transform 500ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .reveal-on [data-reveal][data-shown] {
+    opacity: 1;
+    transform: none;
+  }
+
   .text-prose {
     color: hsl(var(--text-prose));
   }

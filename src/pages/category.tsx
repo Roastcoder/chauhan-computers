@@ -1,146 +1,206 @@
-import { useState, useMemo } from "react";
-import { useParams, Link } from "react-router-dom";
-import { SlidersHorizontal, ChevronDown } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
-import { ProductCard } from "@/components/ProductCard";
+import { useMemo } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { PackageSearch, SlidersHorizontal, X } from "lucide-react";
 import { useProducts } from "@/hooks/use-products";
-import { categories, accessorySubtypes } from "@/lib/data";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useStoreInfo } from "@/hooks/use-store-info";
+import { BUDGETS, budgetParam, resolveCategory, searchProducts } from "@/lib/catalog";
+import { formatPrice, plural, whatsappHref } from "@/lib/format";
+import type { Product } from "@/lib/data";
+import { ProductCard, ProductGridSkeleton } from "@/components/ProductCard";
+import { SEO } from "@/components/SEO";
+import { Breadcrumbs, StoreEmpty } from "@/components/store/layout";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 
-const sortOptions = ["Featured", "Price: Low to High", "Price: High to Low", "Newest"];
-const priceRanges = ["All", "Under ₹25,000", "₹25,000 – ₹50,000", "₹50,000 – ₹1,00,000", "Over ₹1,00,000"];
-const ramOptions = ["All", "8GB", "16GB", "32GB", "64GB"];
-const storageOptions = ["All", "256GB SSD", "512GB SSD", "1TB SSD", "2TB SSD"];
+const SORTS = [
+  { value: "", label: "Featured" },
+  { value: "low", label: "Price, low to high" },
+  { value: "high", label: "Price, high to low" },
+  { value: "new", label: "Newest first" },
+];
+
+const GRID = "grid grid-cols-2 gap-x-4 gap-y-8 sm:gap-x-6 md:grid-cols-3 lg:gap-y-10";
+
+function parseBudget(value: string | null) {
+  const m = value?.match(/^(\d+)-(\d*)$/);
+  return m ? { min: Number(m[1]), max: Number(m[2]) || 0 } : null;
+}
+
+function budgetLabel(value: string) {
+  const known = BUDGETS.find((b) => budgetParam(b.min, b.max) === value);
+  if (known) return known.label;
+  const b = parseBudget(value);
+  if (!b) return value;
+  return b.min ? `${formatPrice(b.min)} to ${b.max ? formatPrice(b.max) : "any"}` : `Up to ${formatPrice(b.max)}`;
+}
+
+const uniq = (values: (string | undefined)[]) =>
+  [...new Set(values.filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+
+/** 1TB sorts after 512GB. */
+const capacity = (v: string) => parseFloat(v) * (/tb/i.test(v) ? 1024 : 1);
+
+const FACETS = [
+  { key: "brand", label: "Brand", of: (p: Product) => p.brand },
+  { key: "ram", label: "Memory", of: (p: Product) => p.ram },
+  { key: "storage", label: "Storage", of: (p: Product) => p.storage },
+] as const;
 
 export default function Category() {
   const { slug } = useParams<{ slug: string }>();
-  const { data: products = [], isLoading } = useProducts();
-  const [sort, setSort] = useState("Featured");
-  const [priceFilter, setPriceFilter] = useState("All");
-  const [ramFilter, setRamFilter] = useState("All");
-  const [storageFilter, setStorageFilter] = useState("All");
-  const [subtypeFilter, setSubtypeFilter] = useState("All");
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const { data: products = [], isLoading, isError, refetch } = useProducts();
+  const store = useStoreInfo();
+  const category = useMemo(() => resolveCategory(slug), [slug]);
 
-  const category = categories.find((c) => c.slug === slug);
-  const categoryName = category?.name || (slug ? slug.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : "All Products");
-  const isAccessoryCategory = slug === "keyboards" || accessorySubtypes.some(s => s.value === slug);
+  const q = params.get("q") || "";
+  const sort = params.get("sort") || "";
+  const price = params.get("price") || "";
+  const active = [
+    ...(price ? [{ key: "price", label: budgetLabel(price) }] : []),
+    ...FACETS.filter((f) => params.get(f.key)).map((f) => ({ key: f.key as string, label: params.get(f.key)! })),
+  ];
 
-  const filtered = useMemo(() => {
-    let result = slug ? products.filter((p) => {
-      if (isAccessoryCategory) {
-        return accessorySubtypes.some(s => s.value === p.category);
-      }
-      return p.category === slug;
-    }) : [...products];
-    if (subtypeFilter !== "All") result = result.filter((p) => p.category === subtypeFilter);
-    if (priceFilter !== "All") {
-      result = result.filter((p) => {
-        if (priceFilter === "Under ₹25,000") return p.price < 25000;
-        if (priceFilter === "₹25,000 – ₹50,000") return p.price >= 25000 && p.price <= 50000;
-        if (priceFilter === "₹50,000 – ₹1,00,000") return p.price >= 50000 && p.price <= 100000;
-        if (priceFilter === "Over ₹1,00,000") return p.price > 100000;
-        return true;
-      });
-    }
-    if (ramFilter !== "All") result = result.filter((p) => p.ram === ramFilter);
-    if (storageFilter !== "All") result = result.filter((p) => p.storage === storageFilter);
-    if (sort === "Price: Low to High") result.sort((a, b) => a.price - b.price);
-    if (sort === "Price: High to Low") result.sort((a, b) => b.price - a.price);
-    return result;
-  }, [slug, products, sort, priceFilter, ramFilter, storageFilter, subtypeFilter, isAccessoryCategory]);
+  const pool = useMemo(() => {
+    const inCategory = category.includes ? products.filter((p) => category.includes!.includes(p.category)) : products;
+    return q ? searchProducts(inCategory, q) : inCategory;
+  }, [products, category, q]);
 
-  return (
-    <div className="bg-background">
-      <section className="py-6 sm:py-8">
-        <div className="max-w-[1400px] mx-auto px-4 sm:px-6">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground mb-4">
-            <Link to="/" className="hover:text-foreground">Home</Link>
-            <span>/</span>
-            <span className="text-foreground">{categoryName}</span>
-          </div>
+  const shown = useMemo(() => {
+    const budget = parseBudget(price);
+    const list = pool.filter(
+      (p) =>
+        (!budget || (p.price >= budget.min && (!budget.max || p.price <= budget.max))) &&
+        FACETS.every((f) => !params.get(f.key) || f.of(p) === params.get(f.key)),
+    );
+    if (sort === "low") list.sort((a, b) => a.price - b.price);
+    if (sort === "high") list.sort((a, b) => b.price - a.price);
+    if (sort === "new") list.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+    return list;
+  }, [pool, price, sort, params]);
 
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h1 className="text-xl sm:text-2xl font-bold text-foreground">{categoryName}</h1>
-              {category?.subtitle && <p className="text-sm text-primary font-medium mt-1 uppercase tracking-wider">{category.subtitle}</p>}
-              <p className="text-xs sm:text-sm text-muted-foreground mt-1">{filtered.length} products available</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button onClick={() => setFiltersOpen(!filtersOpen)}
-                className="flex items-center gap-1.5 text-xs font-medium text-foreground px-3 py-2 bg-card border border-border rounded-lg hover:bg-muted transition-colors">
-                <SlidersHorizontal className="w-3.5 h-3.5" /> Filters
-              </button>
-              <div className="relative">
-                <select value={sort} onChange={(e) => setSort(e.target.value)}
-                  className="appearance-none text-xs font-medium text-foreground px-3 py-2 pr-7 bg-card border border-border rounded-lg outline-none cursor-pointer">
-                  {sortOptions.map((o) => <option key={o}>{o}</option>)}
-                </select>
-                <ChevronDown className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
-              </div>
-            </div>
-          </div>
+  const set = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const clear = () => {
+    const next = new URLSearchParams();
+    if (q) next.set("q", q);
+    if (sort) next.set("sort", sort);
+    setParams(next, { replace: true });
+  };
 
-          <AnimatePresence>
-            {filtersOpen && (
-              <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden mb-4">
-                <div className="bg-card rounded-xl p-4 border border-border grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {isAccessoryCategory && (
-                    <FilterGroup label="Type" options={["All", ...accessorySubtypes.map(s => s.label)]} value={subtypeFilter === "All" ? "All" : accessorySubtypes.find(s => s.value === subtypeFilter)?.label || "All"} onChange={(v) => setSubtypeFilter(v === "All" ? "All" : accessorySubtypes.find(s => s.label === v)?.value || "All")} />
-                  )}
-                  <FilterGroup label="Price" options={priceRanges} value={priceFilter} onChange={setPriceFilter} />
-                  {!isAccessoryCategory && (
-                    <>
-                      <FilterGroup label="RAM" options={ramOptions} value={ramFilter} onChange={setRamFilter} />
-                      <FilterGroup label="Storage" options={storageOptions} value={storageFilter} onChange={setStorageFilter} />
-                    </>
-                  )}
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+  const title = q ? `Results for "${q}"` : category.title;
+  const option = (on: boolean) => `min-h-11 rounded-full px-4 text-left text-[15px] font-medium transition-colors md:min-h-10 ${on ? "bg-ink text-white" : "bg-canvas hover:bg-brand-soft"}`;
 
-          {isLoading ? (
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div key={i} className="bg-card rounded-xl border border-border p-3 sm:p-4">
-                  <Skeleton className="w-full aspect-square rounded-lg mb-3" />
-                  <Skeleton className="h-4 w-3/4 mb-2" />
-                  <Skeleton className="h-3 w-1/2 mb-2" />
-                  <Skeleton className="h-5 w-1/3" />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
-              {filtered.map((product, i) => (
-                <ProductCard key={product.id} product={product} index={i} />
-              ))}
-            </div>
-          )}
-
-          {!isLoading && filtered.length === 0 && (
-            <div className="text-center py-16 text-muted-foreground text-sm">No products match your filters.</div>
-          )}
+  const filters = (
+    <div className="space-y-7">
+      <fieldset>
+        <legend className="mb-3 font-display text-lg font-semibold">Budget</legend>
+        <div className="flex flex-wrap gap-2">
+          {BUDGETS.map((b) => {
+            const value = budgetParam(b.min, b.max);
+            return <button key={value} type="button" aria-pressed={price === value} className={option(price === value)} onClick={() => set("price", price === value ? "" : value)}>{b.label}</button>;
+          })}
         </div>
-      </section>
+      </fieldset>
+      {FACETS.map((f) => {
+        const values = uniq(pool.map(f.of));
+        if (f.key !== "brand") values.sort((a, b) => capacity(a) - capacity(b));
+        const chosen = params.get(f.key) || "";
+        if (values.length < 2 && !chosen) return null;
+        return (
+          <fieldset key={f.key}>
+            <legend className="mb-3 font-display text-lg font-semibold">{f.label}</legend>
+            <div className="flex flex-wrap gap-2">
+              {values.map((v) => <button key={v} type="button" aria-pressed={chosen === v} className={option(chosen === v)} onClick={() => set(f.key, chosen === v ? "" : v)}>{v}</button>)}
+            </div>
+          </fieldset>
+        );
+      })}
     </div>
   );
-}
 
-function FilterGroup({ label, options, value, onChange }: { label: string; options: string[]; value: string; onChange: (v: string) => void }) {
   return (
-    <div>
-      <p className="text-[10px] font-medium tracking-wide uppercase text-muted-foreground mb-2">{label}</p>
-      <div className="flex flex-wrap gap-1.5">
-        {options.map((opt) => (
-          <button key={opt} onClick={() => onChange(opt)}
-            className={`text-[11px] px-2.5 py-1 rounded-lg font-medium transition-colors ${
-              value === opt ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:text-foreground"
-            }`}>
-            {opt}
-          </button>
-        ))}
+    <div data-chapter className="bg-background">
+      <SEO title={title} description={category.description || `${category.title} at Chauhan Computers, Jaipur.`} />
+      <div className="wrap pb-20 pt-3 lg:pb-28">
+        <Breadcrumbs items={[...(category.parent ? [category.parent] : []), { label: category.title }]} />
+        <h1 className="display mt-4 break-words text-[clamp(3rem,8vw,7rem)]">{title}</h1>
+        {!q && category.description && <p className="mt-4 max-w-[56ch] text-lg lg:text-xl">{category.description}</p>}
+
+        <nav aria-label="Related categories" className="no-scrollbar -mx-4 mt-6 flex gap-2 overflow-x-auto px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:flex-wrap lg:px-0">
+          {category.siblings.map((s) => {
+            const on = s.path === `/category/${category.slug}`;
+            return (
+              <Link key={s.path} to={s.path} aria-current={on ? "page" : undefined}
+                className={`inline-flex min-h-11 shrink-0 items-center rounded-full px-5 font-medium ${on ? "bg-ink text-white" : "bg-canvas hover:bg-brand-soft"}`}>{s.label}</Link>
+            );
+          })}
+        </nav>
+
+        <div className="mt-8 grid gap-x-10 lg:mt-12 lg:grid-cols-[17rem_1fr]">
+          <aside className="hidden lg:block" aria-label="Filters">
+            <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pb-6 pr-1">{filters}</div>
+          </aside>
+
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+              <p role="status" className="text-muted-foreground">{isLoading ? "Loading" : plural(shown.length, "product")}</p>
+              <div className="flex items-center gap-2">
+                <Sheet>
+                  <SheetTrigger asChild>
+                    <Button variant="outline" className="lg:hidden"><SlidersHorizontal aria-hidden="true" /> Filters{active.length > 0 && ` (${active.length})`}</Button>
+                  </SheetTrigger>
+                  <SheetContent side="bottom" aria-describedby={undefined} className="flex max-h-[88dvh] flex-col rounded-t-lg p-0">
+                    <SheetHeader className="border-b p-5"><SheetTitle className="text-2xl">Filters</SheetTitle></SheetHeader>
+                    <div className="flex-1 overflow-y-auto p-5">{filters}</div>
+                    <div className="safe-area-bottom flex gap-3 border-t p-4">
+                      {active.length > 0 && <Button variant="outline" size="lg" className="flex-1" onClick={clear}>Clear</Button>}
+                      <SheetClose asChild><Button size="lg" className="flex-1">Show {plural(shown.length, "product")}</Button></SheetClose>
+                    </div>
+                  </SheetContent>
+                </Sheet>
+                <label htmlFor="sort" className="sr-only">Sort by</label>
+                <select id="sort" value={sort} onChange={(e) => set("sort", e.target.value)} className="h-11 rounded-full border border-input bg-background px-4 text-sm font-medium md:h-10">
+                  {SORTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                </select>
+              </div>
+            </div>
+
+            {active.length > 0 && (
+              <ul className="flex flex-wrap items-center gap-2 pt-4" aria-label="Active filters">
+                {active.map((a) => (
+                  <li key={a.key}>
+                    <button type="button" onClick={() => set(a.key, "")} aria-label={`Remove filter ${a.label}`} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-brand-soft px-4 text-sm font-medium md:min-h-9">
+                      {a.label} <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+                <li><Button variant="link" onClick={clear}>Clear all</Button></li>
+              </ul>
+            )}
+
+            <div className="pt-6">
+              {isLoading ? (
+                <ProductGridSkeleton count={6} className={GRID} />
+              ) : isError ? (
+                <StoreEmpty icon={PackageSearch} title="Products did not load" text="Check your connection and try again."><Button onClick={() => refetch()}>Try again</Button></StoreEmpty>
+              ) : shown.length ? (
+                <div className={GRID}>{shown.map((p) => <ProductCard key={p.id} product={p} />)}</div>
+              ) : active.length ? (
+                <StoreEmpty icon={PackageSearch} title="Nothing matches these filters" text="Remove one, or start again."><Button onClick={clear}>Clear filters</Button></StoreEmpty>
+              ) : (
+                <StoreEmpty icon={PackageSearch} title={q ? "No results" : "Nothing listed here yet"} text="We may still have it in the shop. Ask us, or look through everything we list.">
+                  <Button asChild><a href={whatsappHref(store.whatsapp, `Hi, do you have ${q || category.title.toLowerCase()} in stock?`)} target="_blank" rel="noopener noreferrer">Ask on WhatsApp</a></Button>
+                  <Button asChild variant="outline"><Link to="/category/all">All products</Link></Button>
+                </StoreEmpty>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -1,279 +1,181 @@
-import { useState, useEffect } from "react";
-import { useParams, Link } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
-import { 
-  ShoppingBag, Heart, Star, Cpu, HardDrive, MemoryStick, Monitor, 
-  MessageCircle, Truck, ShieldCheck, RefreshCw, CheckCircle2, ChevronRight 
-} from "lucide-react";
-import { useProducts } from "@/hooks/use-products";
-import { useCart } from "@/lib/cart";
-import { ProductCard } from "@/components/ProductCard";
-import { AnimatedSection } from "@/components/AnimatedSection";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ImageOff, PackageSearch, Share2 } from "lucide-react";
 import { toast } from "sonner";
-
-const specIcons: Record<string, any> = {
-  0: Cpu, 1: MemoryStick, 2: HardDrive, 3: Monitor,
-};
+import { useCart } from "@/lib/cart";
+import { useProducts } from "@/hooks/use-products";
+import { useStoreInfo } from "@/hooks/use-store-info";
+import { discountPercent, resolveCategory } from "@/lib/catalog";
+import { formatPrice, whatsappHref } from "@/lib/format";
+import { WhatsAppIcon } from "@/components/icons";
+import { ProductCard, Rating, productGrid, useAddToCart } from "@/components/ProductCard";
+import { Quantity } from "@/components/Quantity";
+import { SEO } from "@/components/SEO";
+import { Breadcrumbs, Chapter, SectionHeading, StoreEmpty } from "@/components/store/layout";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function ProductDetail() {
   const { id } = useParams<{ id: string }>();
-  const { addItem } = useCart();
-  const { data: products = [], isLoading } = useProducts();
+  const navigate = useNavigate();
+  const { addItem, items } = useCart();
+  const add = useAddToCart();
+  const store = useStoreInfo();
+  const { data: products = [], isLoading, isError, refetch } = useProducts();
+  const [index, setIndex] = useState(0);
+  const [quantity, setQuantity] = useState(1);
 
   const product = products.find((p) => p.id === id);
-  const allImages = product?.images || [product?.image].filter(Boolean);
-  const [activeImage, setActiveImage] = useState("");
+  const images = useMemo(() => [...new Set([...(product?.images || []), ...(product?.images?.length ? [] : [product?.image || ""])])].filter(Boolean), [product]);
 
   useEffect(() => {
-    if (allImages.length > 0) setActiveImage(allImages[0]);
-  }, [allImages.length, id]);
+    setIndex(0);
+    setQuantity(1);
+  }, [id]);
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-background">
-        <div className="max-w-[1440px] mx-auto px-6 py-12">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
-            <Skeleton className="aspect-square rounded-3xl" />
-            <div className="space-y-4">
-              <Skeleton className="h-8 w-3/4" />
-              <Skeleton className="h-6 w-1/2" />
-              <Skeleton className="h-10 w-1/3" />
-              <Skeleton className="h-20 w-full" />
-            </div>
-          </div>
-        </div>
+      <div className="wrap grid gap-10 py-10 lg:grid-cols-2" aria-busy="true" aria-label="Loading product">
+        <Skeleton className="aspect-square w-full rounded-lg" />
+        <div className="space-y-5 pt-6"><Skeleton className="h-14 w-5/6" /><Skeleton className="h-8 w-1/3" /><Skeleton className="h-32 w-full" /></div>
       </div>
     );
   }
-
   if (!product) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center text-muted-foreground gap-4">
-        <p className="text-xl font-medium">Product not found.</p>
-        <Link to="/" className="text-primary hover:underline">Back to Home</Link>
-      </div>
+      <StoreEmpty icon={PackageSearch} title={isError ? "This product did not load" : "We couldn't find that product"} text={isError ? "Check your connection and try again." : "It may have been sold or taken off the site."}>
+        {isError && <Button onClick={() => refetch()}>Try again</Button>}
+        <Button asChild variant={isError ? "outline" : "default"}><Link to="/category/all">All products</Link></Button>
+      </StoreEmpty>
     );
   }
 
-  const related = products.filter((p) => p.category === product.category && p.id !== product.id).slice(0, 4);
+  const category = resolveCategory(product.category);
+  const off = discountPercent(product);
+  const url = `${window.location.origin}/product/${product.id}`;
+  const others = products.filter((p) => p.id !== product.id);
+  const group = category.parent ? resolveCategory(category.parent.path.split("/").pop()) : category;
+  const same = others.filter((p) => p.category === product.category);
+  const related = [...same, ...others.filter((p) => !same.includes(p) && group.includes?.includes(p.category))].slice(0, 4);
+  const more = related.length ? related : others.slice(0, 4);
+  const lowStock = product.stock != null && product.stock > 0 && product.stock <= 5;
 
-  const handleAdd = () => {
-    addItem(product);
-    toast.success(`${product.name} added to cart`);
+  const buyNow = () => {
+    if (!items.some((i) => i.product.id === product.id)) addItem(product, quantity);
+    navigate("/checkout");
+  };
+  const share = async () => {
+    try {
+      if (navigator.share) await navigator.share({ title: product.name, url });
+      else {
+        await navigator.clipboard.writeText(url);
+        toast.success("Link copied");
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") toast.error("Could not copy the link");
+    }
   };
 
-  const handleWhatsApp = () => {
-    const text = `Hi, I'm interested in the ${product.name} (Price: ₹${product.price}). Can you provide more details? https://chauhancomputers.co.in/product/${product.id}`;
-    window.open(`https://wa.me/919829721157?text=${encodeURIComponent(text)}`, "_blank");
-  };
-
-  const discounted = product.specs?.originalPrice ? Math.round(((product.specs.originalPrice - product.price) / product.specs.originalPrice) * 100) : 0;
+  const facts = [
+    ["Brand", product.brand],
+    ["Type", category.title],
+    ["Memory", product.ram],
+    ["Storage", product.storage],
+  ].filter((f): f is [string, string] => !!f[1]);
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA]">
-      <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-4 md:py-8">
-        {/* Breadcrumbs */}
-        <div className="flex items-center gap-2 text-[10px] md:text-xs text-muted-foreground mb-4 md:mb-6 overflow-hidden whitespace-nowrap pb-1">
-          <Link to="/" className="hover:text-primary transition-colors shrink-0">Home</Link>
-          <ChevronRight className="w-3 h-3 shrink-0" />
-          <Link to={`/category/${product.category}`} className="hover:text-primary transition-colors capitalize shrink-0">{product.category.replace(/-/g, ' ')}</Link>
-          <ChevronRight className="w-3 h-3 shrink-0" />
-          <span className="text-foreground font-medium truncate">{product.name}</span>
-        </div>
+    <>
+      <SEO title={product.name} description={`${product.name}, ${formatPrice(product.price)}. ${product.description}`.slice(0, 158)} />
+      <div data-chapter className="bg-background">
+        <div className="wrap pb-14 pt-3 lg:pb-20">
+          <Breadcrumbs items={[...(category.parent ? [category.parent] : []), { label: category.title, path: `/category/${category.slug}` }, { label: product.name }]} />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10">
-          {/* Left Column: Image Gallery */}
-          <div className="lg:col-span-6 flex flex-col gap-3 md:gap-4">
-            <motion.div
-              initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, ease: [0.23, 1, 0.32, 1] }}
-              className="bg-white rounded-[2rem] p-4 md:p-8 flex items-center justify-center aspect-square overflow-hidden shadow-sm border border-slate-100"
-            >
-              <AnimatePresence mode="wait">
-                <motion.img
-                  key={activeImage}
-                  src={activeImage}
-                  alt={product.name}
-                  initial={{ opacity: 0, scale: 0.99 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.99 }}
-                  transition={{ duration: 0.2 }}
-                  className="w-full h-full object-contain drop-shadow-lg max-h-[400px]"
-                />
-              </AnimatePresence>
-            </motion.div>
-
-            {allImages.length > 1 && (
-              <div className="flex gap-2 overflow-x-auto pb-2 no-scrollbar">
-                {allImages.map((img, idx) => (
-                  <button
-                    key={idx}
-                    onClick={() => setActiveImage(img)}
-                    className={`relative w-16 h-16 md:w-20 md:h-20 rounded-xl overflow-hidden border-2 transition-all shrink-0 bg-white p-1.5 ${
-                      activeImage === img ? "border-primary ring-2 ring-primary/10 shadow-md" : "border-transparent hover:border-slate-200"
-                    }`}
-                  >
-                    <img src={img} alt={`${product.name} ${idx + 1}`} className="w-full h-full object-contain" loading="lazy" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Right Column: Content */}
-          <motion.div 
-            initial={{ opacity: 0, y: 10 }} 
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1, ease: [0.23, 1, 0.32, 1] }}
-            className="lg:col-span-6 space-y-4 md:space-y-6"
-          >
-            <div>
-              <div className="flex flex-wrap gap-2 mb-4">
-                <span className="text-[10px] font-bold tracking-widest uppercase text-white bg-slate-900 px-3 py-1.5 rounded-full">{product.brand}</span>
-                {product.badge && (
-                  <span className="text-[10px] font-bold tracking-widest uppercase text-white bg-blue-600 px-3 py-1.5 rounded-full">{product.badge}</span>
-                )}
-                {discounted > 0 && (
-                  <span className="text-[10px] font-bold tracking-widest uppercase text-white bg-emerald-500 px-3 py-1.5 rounded-full">Save {discounted}%</span>
+          <div className="mt-4 grid gap-8 lg:grid-cols-12 lg:gap-12">
+            <div className="lg:col-span-7 lg:self-start xl:sticky xl:top-24">
+              <div className="flex aspect-square items-center justify-center overflow-hidden rounded-lg bg-canvas sm:aspect-[5/4]">
+                {images[index] ? (
+                  <img src={images[index]} alt={`${product.name}${images.length > 1 ? `, picture ${index + 1} of ${images.length}` : ""}`} className="h-full w-full object-contain p-6 mix-blend-multiply lg:p-12" />
+                ) : (
+                  <ImageOff className="h-12 w-12 text-muted-foreground" strokeWidth={1.25} aria-label="No picture yet" />
                 )}
               </div>
-              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 mb-3 leading-tight">{product.name}</h1>
-              <div className="flex items-center gap-4">
-                <div className="flex items-center gap-1.5 bg-yellow-50 px-2.5 py-1 rounded-lg border border-yellow-100">
-                  <Star className="w-4 h-4 fill-yellow-500 text-yellow-500" />
-                  <span className="text-sm font-bold text-yellow-700">{product.rating}</span>
-                </div>
-                <span className="text-sm font-medium text-slate-500 underline underline-offset-4 decoration-slate-200 cursor-pointer">{product.reviews} customer reviews</span>
-              </div>
+              {images.length > 1 && (
+                <ul className="no-scrollbar mt-3 flex gap-3 overflow-x-auto p-1">
+                  {images.map((src, i) => (
+                    <li key={src}>
+                      <button type="button" onClick={() => setIndex(i)} aria-label={`Show picture ${i + 1}`} aria-pressed={i === index}
+                        className={`block h-20 w-20 rounded-md bg-canvas p-2 ring-offset-2 ${i === index ? "ring-2 ring-ink" : ""}`}>
+                        <img src={src} alt="" className="h-full w-full object-contain mix-blend-multiply" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
-            <div className="p-6 bg-white rounded-3xl border border-slate-100 shadow-sm">
-              <div className="flex items-baseline gap-3 mb-2">
-                <span className="text-3xl font-bold text-slate-900 tracking-tight">₹{product.price.toLocaleString()}</span>
-                {product.specs?.originalPrice && (
-                  <span className="text-xl text-slate-400 line-through font-medium">₹{product.specs.originalPrice.toLocaleString()}</span>
+            <div className="lg:col-span-5">
+              <h1 className="display text-4xl lg:text-6xl">{product.name}</h1>
+              <Rating product={product} className="mt-4 text-base" />
+              <p className="mt-6 flex flex-wrap items-baseline gap-x-3 gap-y-1 tabular-nums">
+                <span className="text-4xl font-semibold tracking-tight">{formatPrice(product.price)}</span>
+                {off > 0 && (
+                  <>
+                    <s className="text-xl text-muted-foreground"><span className="sr-only">Was </span>{formatPrice(product.originalPrice)}</s>
+                    <span className="font-semibold text-success">You save {formatPrice(product.originalPrice! - product.price)}</span>
+                  </>
                 )}
-              </div>
-              <p className="text-xs text-emerald-600 font-semibold mb-6 flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Inclusive of all taxes · Free Delivery
               </p>
+              {lowStock && <p className="mt-2 font-medium text-warning">Only {product.stock} left</p>}
 
-              <div className="flex flex-col gap-3">
-                <button onClick={handleAdd}
-                  className="group relative w-full h-14 bg-slate-900 text-white rounded-2xl font-bold overflow-hidden transition-all active:scale-95 shadow-xl shadow-slate-900/10">
-                  <div className="absolute inset-0 bg-primary opacity-0 group-hover:opacity-10 transition-opacity" />
-                  <div className="flex items-center justify-center gap-2">
-                    <ShoppingBag className="w-5 h-5" />
-                    <span>Add to Cart</span>
-                  </div>
-                </button>
-                
-                <div className="grid grid-cols-5 gap-3">
-                  <button onClick={handleWhatsApp}
-                    className="col-span-4 h-14 border-2 border-emerald-500/20 bg-emerald-50 text-emerald-700 rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-emerald-100 transition-colors active:scale-95">
-                    <MessageCircle className="w-5 h-5" />
-                    <span>Inquire on WhatsApp</span>
-                  </button>
-                  <button className="col-span-1 h-14 border-2 border-slate-200 bg-white text-slate-400 hover:text-red-500 hover:border-red-100 hover:bg-red-50 rounded-2xl flex items-center justify-center transition-all active:scale-95">
-                    <Heart className="w-6 h-6" />
-                  </button>
-                </div>
+              {product.specs.length > 0 && (
+                <ul className="mt-6 flex flex-wrap gap-2" aria-label="Key specifications">
+                  {product.specs.map((s) => <li key={s} className="rounded-full bg-canvas px-4 py-2 text-[15px] font-medium">{s}</li>)}
+                </ul>
+              )}
+
+              <div className="mt-8 flex items-center gap-4"><span className="font-medium" id="qty">Quantity</span><Quantity value={quantity} onChange={setQuantity} label="Quantity" /></div>
+              <div className="mt-4 hidden gap-3 sm:flex">
+                <Button size="lg" className="flex-1" onClick={() => add(product, quantity)}>Add to cart</Button>
+                <Button size="lg" variant="soft" className="flex-1" onClick={buyNow}>Buy now</Button>
               </div>
+              <div className="mt-3 flex flex-wrap gap-3">
+                <Button asChild variant="whatsapp" size="lg" className="flex-1">
+                  <a href={whatsappHref(store.whatsapp, `Hi, I'm interested in the ${product.name} (${formatPrice(product.price)}). ${url}`)} target="_blank" rel="noopener noreferrer"><WhatsAppIcon /> Ask on WhatsApp</a>
+                </Button>
+                <Button variant="outline" size="icon" className="h-12 w-12 md:h-12 md:w-12" onClick={share} aria-label="Share this product"><Share2 aria-hidden="true" /></Button>
+              </div>
+
+              {product.description && (
+                <section className="mt-10 border-t pt-8">
+                  <h2 className="text-2xl font-semibold">About this product</h2>
+                  <p className="mt-3 whitespace-pre-line text-lg leading-relaxed text-prose">{product.description}</p>
+                </section>
+              )}
+              <dl className="mt-8 divide-y border-y">
+                {facts.map(([k, v]) => <div key={k} className="flex justify-between gap-6 py-3.5"><dt className="text-muted-foreground">{k}</dt><dd className="text-right font-medium">{v}</dd></div>)}
+              </dl>
+              <p className="mt-6 text-muted-foreground">
+                Want to see it first? Visit us at {store.address}. {store.hours}.{" "}
+                <a href={store.directionsHref} target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline underline-offset-4">Directions</a>
+              </p>
             </div>
-
-            {/* Quick Specs Grid */}
-            <div className="grid grid-cols-2 gap-4">
-              {Object.entries(product.specs || {}).map(([key, val], i) => {
-                if (['originalPrice', 'badge', 'list'].includes(key)) return null;
-                const Icon = i === 0 ? Cpu : i === 1 ? MemoryStick : i === 2 ? HardDrive : Monitor;
-                return (
-                  <div key={key} className="p-4 bg-white rounded-2xl border border-slate-100 shadow-sm">
-                    <div className="flex items-center gap-2 mb-2">
-                      <Icon className="w-4 h-4 text-slate-400" strokeWidth={2} />
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{key}</span>
-                    </div>
-                    <p className="text-sm font-bold text-slate-900">{val as string}</p>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Feature List */}
-            <div className="space-y-4">
-              <h3 className="text-sm font-bold uppercase tracking-widest text-slate-400">Technical Highlights</h3>
-              <div className="grid grid-cols-1 gap-2">
-                {product.specs?.list?.map((item: string, i: number) => (
-                  <div key={i} className="flex items-start gap-3 p-3 bg-white rounded-xl border border-slate-100">
-                    <CheckCircle2 className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-                    <span className="text-sm text-slate-700 font-medium">{item}</span>
-                  </div>
-                )) || <p className="text-sm text-slate-600 leading-relaxed">{product.description}</p>}
-              </div>
-            </div>
-
-            {/* Trust Points */}
-            <div className="grid grid-cols-3 gap-2 pt-4">
-              <div className="flex flex-col items-center text-center gap-2">
-                <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center">
-                  <ShieldCheck className="w-5 h-5 text-slate-600" />
-                </div>
-                <span className="text-[9px] font-bold text-slate-500 uppercase leading-tight">1 Year<br/>Warranty</span>
-              </div>
-              <div className="flex flex-col items-center text-center gap-2">
-                <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center">
-                  <RefreshCw className="w-5 h-5 text-slate-600" />
-                </div>
-                <span className="text-[9px] font-bold text-slate-500 uppercase leading-tight">7 Days<br/>Replacement</span>
-              </div>
-              <div className="flex flex-col items-center text-center gap-2">
-                <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center">
-                  <Truck className="w-5 h-5 text-slate-600" />
-                </div>
-                <span className="text-[9px] font-bold text-slate-500 uppercase leading-tight">Fast Free<br/>Shipping</span>
-              </div>
-            </div>
-          </motion.div>
-        </div>
-
-        {/* Description Section */}
-        <div className="mt-20 max-w-3xl">
-          <h2 className="text-xl font-bold text-slate-900 mb-6">Product Overview</h2>
-          <div className="prose prose-slate max-w-none">
-            <p className="text-base text-slate-600 leading-relaxed italic border-l-4 border-primary pl-6">
-              "{product.description}"
-            </p>
           </div>
         </div>
-
-        {/* Related Products */}
-        {related.length > 0 && (
-          <section className="mt-16 md:mt-24">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900">Recommended for You</h2>
-              <Link to={`/category/${product.category}`} className="text-primary text-xs md:text-sm font-bold hover:underline">View all →</Link>
-            </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
-              {related.map((p, i) => <ProductCard key={p.id} product={p} index={i} />)}
-            </div>
-          </section>
-        )}
-
-        {/* Trending Now Section */}
-        <section className="mt-16 md:mt-24 border-t border-slate-100 pt-16 md:pt-24">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900">Trending Now</h2>
-            <Link to="/category/all" className="text-primary text-xs md:text-sm font-bold hover:underline">Explore all products →</Link>
-          </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
-            {products
-              .filter(p => p.id !== product.id)
-              .sort(() => 0.5 - Math.random())
-              .slice(0, 4)
-              .map((p, i) => <ProductCard key={p.id} product={p} index={i} />)}
-          </div>
-        </section>
       </div>
-    </div>
+
+      {more.length > 0 && (
+        <Chapter tone="canvas" className="pb-28 lg:pb-24">
+          <SectionHeading title={related.length ? `More ${group.title.toLowerCase()}` : "Also in the shop"} link={{ label: "See all", path: related.length ? `/category/${group.slug}` : "/category/all" }} />
+          <div className={`${productGrid} [&_.bg-canvas]:bg-white`}>{more.map((p) => <ProductCard key={p.id} product={p} />)}</div>
+        </Chapter>
+      )}
+
+      <div className="safe-area-bottom sticky bottom-0 z-40 border-t bg-background sm:hidden">
+        <div className="flex gap-3 p-3">
+          <Button size="lg" variant="soft" className="flex-1" onClick={buyNow}>Buy now</Button>
+          <Button size="lg" className="flex-1" onClick={() => add(product, quantity)}>Add to cart</Button>
+        </div>
+      </div>
+    </>
   );
 }
