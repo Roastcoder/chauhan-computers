@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { useBanners } from "@/hooks/use-banners";
@@ -6,17 +6,16 @@ import { Button } from "@/components/ui/button";
 import { Chapter } from "@/components/store/layout";
 import { cn } from "@/lib/utils";
 
-/** Passes on the styling that Button asChild hands down. */
-const CtaLink = forwardRef<HTMLAnchorElement, ComponentPropsWithoutRef<"a"> & { to: string }>(({ to, ...props }, ref) =>
-  /^https?:\/\//.test(to) ? <a ref={ref} href={to} target="_blank" rel="noopener noreferrer" {...props} /> : <Link ref={ref} to={to} {...props} />);
-CtaLink.displayName = "CtaLink";
+function SlideLink({ to, ...props }: { to: string; className?: string; children: ReactNode }) {
+  return /^https?:\/\//.test(to) ? <a href={to} target="_blank" rel="noopener noreferrer" {...props} /> : <Link to={to} {...props} />;
+}
 
 /** The shop's own name is already in the header, so a caption that only repeats it is left out. */
 const caption = (text?: string) => (/^\s*(cc|chauha+n\s+computers?)?\s*$/i.test(text || "") ? "" : text!.trim());
 
 /**
  * Banners uploaded in Admin > Banners, as a row you can swipe. Every slide is
- * always laid out, so the section keeps one height. Renders nothing until there is one.
+ * the same size, with any words on the picture, so the section keeps one height. Renders nothing until there is one.
  */
 export function Offers() {
   const hero = useBanners("home", "hero");
@@ -59,20 +58,26 @@ export function Offers() {
           {slides.map((slide, i) => {
             const title = caption(slide.title);
             const subtitle = caption(slide.subtitle);
-            return (
-              <li key={slide.id} aria-label={`${i + 1} of ${count}`} className="flex w-full shrink-0 snap-center flex-col">
-                <div className="aspect-[16/9] overflow-hidden rounded-lg bg-canvas lg:aspect-[8/3]">
-                  <img src={slide.image_url} alt={title ? "" : slide.title || "Current offer"} loading={i ? "lazy" : "eager"} decoding="async" className="h-full w-full object-cover" />
-                </div>
-                {(title || subtitle || slide.cta_link) && (
-                  <div className="mt-5 flex flex-1 flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0 max-w-3xl">
-                      {title && <h2 className="display text-2xl lg:text-4xl">{title}</h2>}
-                      {subtitle && <p className={cn("text-base lg:text-lg", title && "mt-1")}>{subtitle}</p>}
-                    </div>
-                    {slide.cta_link && <Button asChild className="shrink-0"><CtaLink to={slide.cta_link}>{slide.cta_text || "See the offer"} <ArrowRight aria-hidden="true" /></CtaLink></Button>}
-                  </div>
+            const picture = (
+              <>
+                <img src={slide.image_url} alt={title ? "" : slide.title || "Current offer"} loading={i ? "lazy" : "eager"} decoding="async" className="h-full w-full object-cover" />
+                {(title || subtitle) && (
+                  <span className="absolute inset-0 flex flex-col justify-end bg-gradient-to-t from-ink/90 via-ink/50 to-transparent p-5 text-white lg:p-10">
+                    {title && <span className="display line-clamp-2 max-w-[22ch] text-2xl lg:text-5xl">{title}</span>}
+                    {subtitle && <span className="mt-1 line-clamp-1 lg:mt-2 lg:text-xl">{subtitle}</span>}
+                    {slide.cta_link && (
+                      <span className="mt-2 inline-flex items-center gap-1.5 font-semibold lg:mt-5 lg:h-12 lg:self-start lg:rounded-full lg:bg-white lg:px-6 lg:text-ink">
+                        {slide.cta_text || "See the offer"} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                    )}
+                  </span>
                 )}
+              </>
+            );
+            const frame = "relative block aspect-[16/9] overflow-hidden rounded-lg bg-ink lg:aspect-[8/3]";
+            return (
+              <li key={slide.id} aria-label={`${i + 1} of ${count}`} className="w-full shrink-0 snap-center">
+                {slide.cta_link ? <SlideLink to={slide.cta_link} className={`${frame} focus-visible:-outline-offset-4`}>{picture}</SlideLink> : <div className={frame}>{picture}</div>}
               </li>
             );
           })}
