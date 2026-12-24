@@ -10,6 +10,7 @@ interface SocialLink {
   platform: string;
   url: string;
   icon_name: string;
+  is_active?: boolean;
 }
 
 const COLUMNS = [
@@ -45,11 +46,12 @@ const COLUMNS = [
 
 export function Footer() {
   const store = useStoreInfo();
-  const { data: social = [] } = useQuery({
+  const { data: links = [] } = useQuery({
     queryKey: ["social-media-links"],
     queryFn: async () => (await api.get("/social-links")) as SocialLink[],
     staleTime: 10 * 60 * 1000,
   });
+  const social = links.filter((s) => s.is_active !== false);
   const phones = [store.phone, store.phone2].filter(Boolean);
   const link = "inline-flex min-h-10 items-center underline-offset-4 hover:underline";
 
@@ -103,7 +105,11 @@ export function Footer() {
         </Link>
         <div className="mt-8 flex flex-wrap justify-between gap-3 text-sm text-ink-muted">
           <p>© {new Date().getFullYear()} {store.name}, Jaipur</p>
-          <p>Designed by <a href="https://github.com/Roastcoder" target="_blank" rel="noopener noreferrer" className="text-white underline-offset-4 hover:underline">RoastCoder</a> and <a href="https://standalonecoders.com" target="_blank" rel="noopener noreferrer" className="text-white underline-offset-4 hover:underline">standalonecoders.com</a></p>
+          <p>
+            Designed by <a href="https://standalonecoders.com" target="_blank" rel="noopener noreferrer" className="text-white underline-offset-4 hover:underline">standalonecoders.com</a>
+            <span aria-hidden="true"> · </span>
+            <a href="https://github.com/Roastcoder" target="_blank" rel="noopener noreferrer" className="text-white underline-offset-4 hover:underline">GitHub</a>
+          </p>
         </div>
       </div>
     </footer>
