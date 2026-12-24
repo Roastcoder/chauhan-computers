@@ -1,81 +1,52 @@
-import { motion } from "framer-motion";
-import { AnimatedSection } from "@/components/AnimatedSection";
-import { Briefcase, MapPin } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/integrations/supabase/client";
+import { Link } from "react-router-dom";
+import { usePublicSetting } from "@/hooks/use-store-info";
+import { SEO } from "@/components/SEO";
+import { PageHero, StoreEmpty } from "@/components/store/layout";
+import { Button } from "@/components/ui/button";
 
-const fallbackOpenings = [
-  { title: "Sales Executive", location: "In-Store", type: "Full-time", description: "Help customers find the perfect tech solutions. Must have excellent communication skills." },
-  { title: "Hardware Technician", location: "Service Center", type: "Full-time", description: "Diagnose and repair laptops, desktops, and printers. 2+ years experience required." },
-  { title: "CCTV Installation Engineer", location: "Field", type: "Full-time", description: "Install and configure CCTV systems for residential and commercial clients." },
-  { title: "Digital Marketing Specialist", location: "Remote", type: "Part-time", description: "Manage our online presence, social media, and advertising campaigns." },
+interface Job {
+  title: string;
+  location: string;
+  type: string;
+  description: string;
+  visible?: boolean;
+}
+
+const fallbackOpenings: Job[] = [
+  { title: "Sales Executive", location: "In-Store", type: "Full-time", description: "Help customers find the right computer. You speak clearly and enjoy talking to people." },
+  { title: "Hardware Technician", location: "Service Center", type: "Full-time", description: "Diagnose and repair laptops, desktops and printers. 2+ years of experience required." },
+  { title: "CCTV Installation Engineer", location: "Field", type: "Full-time", description: "Install and configure CCTV systems for homes and businesses." },
+  { title: "Digital Marketing Specialist", location: "Remote", type: "Part-time", description: "Run our website, social media and advertising." },
 ];
 
-import { SEO } from "@/components/SEO";
-
 export default function Careers() {
-  const { data: settings = [] } = useQuery({
-    queryKey: ["public-settings"],
-    queryFn: () => api.get("/settings/public"),
-  });
+  const saved = usePublicSetting<Job[]>("careers_config", []);
+  const openings = saved.length ? saved.filter((j) => j.visible) : fallbackOpenings;
 
-  const careersConfig = (settings as any[]).find((s: any) => s.key === "careers_config")?.value || [];
-  const openings = careersConfig.length > 0 ? careersConfig.filter((job: any) => job.visible) : fallbackOpenings;
   return (
-    <div className="min-h-screen bg-background">
-      <SEO 
-        title="Careers" 
-        description="Join the team at Chauhan Computers. Explore job openings for sales, hardware technicians, and IT specialists in Jaipur."
-        keywords="careers jaipur, tech jobs jaipur, laptop technician jobs, IT sales jobs jaipur"
-      />
-      <section className="py-24 md:py-32 bg-foreground text-background">
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8 }}
-          className="max-w-[1440px] mx-auto px-6 text-center"
-        >
-          <h1 className="text-4xl md:text-6xl font-semibold tracking-tight mb-6">Careers</h1>
-          <p className="text-lg opacity-60 max-w-2xl mx-auto">
-            Join our team and help shape the future of tech retail and services.
-          </p>
-        </motion.div>
-      </section>
-
-      <section className="py-24">
-        <div className="max-w-3xl mx-auto px-6">
-          <AnimatedSection>
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground mb-8">Open Positions</h2>
-          </AnimatedSection>
-
-          <div className="space-y-4">
-            {openings.map((job: any, i: number) => (
-              <AnimatedSection key={i} delay={i * 0.1}>
-                <div className="bg-card rounded-2xl p-6 border border-border hover:shadow-lg transition-shadow duration-300">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                      <h3 className="text-lg font-semibold text-foreground flex items-center gap-2">
-                        <Briefcase className="w-4 h-4 text-primary" />
-                        {job.title}
-                      </h3>
-                      <div className="flex items-center gap-3 mt-1">
-                        <span className="text-xs text-muted-foreground flex items-center gap-1">
-                          <MapPin className="w-3 h-3" /> {job.location}
-                        </span>
-                        <span className="text-xs text-primary bg-primary/10 px-2 py-0.5 rounded-full">{job.type}</span>
-                      </div>
-                      <p className="text-sm text-muted-foreground mt-2">{job.description}</p>
-                    </div>
-                    <a href="/contact" className="shrink-0 px-5 py-2.5 bg-primary text-primary-foreground rounded-full text-sm font-medium hover:opacity-90 transition-opacity">
-                      Apply
-                    </a>
-                  </div>
+    <>
+      <SEO title="Careers" description="Job openings at Chauhan Computers, Jaipur, in sales, hardware repair and more." keywords="careers jaipur, tech jobs jaipur, laptop technician jobs, IT sales jobs jaipur" />
+      <PageHero title="Work with us" intro="If one of these sounds like you, write to us. Say which job, and what you have worked on." />
+      <div data-chapter className="bg-white">
+        {openings.length ? (
+          openings.map((job, i) => (
+            <section key={`${job.title}-${i}`} className={i % 2 ? "bg-canvas" : "bg-white"}>
+              <div className="wrap grid gap-4 py-10 lg:grid-cols-12 lg:gap-6 lg:py-14">
+                <div className="lg:col-span-5">
+                  <h2 className="text-3xl font-semibold leading-tight lg:text-4xl">{job.title}</h2>
+                  <p className="mt-2 text-lg text-muted-foreground">{[job.type, job.location].filter(Boolean).join(", ")}</p>
                 </div>
-              </AnimatedSection>
-            ))}
-          </div>
-        </div>
-      </section>
-    </div>
+                <p className="max-w-[52ch] text-lg leading-relaxed lg:col-span-5">{job.description}</p>
+                <div className="lg:col-span-2 lg:text-right">
+                  <Button asChild size="lg"><Link to={`/contact?subject=${encodeURIComponent(`Job: ${job.title}`)}`} aria-label={`Apply for ${job.title}`}>Apply</Link></Button>
+                </div>
+              </div>
+            </section>
+          ))
+        ) : (
+          <StoreEmpty title="No openings right now" text="You can still write to us and we'll keep your details."><Button asChild><Link to="/contact?subject=Job%20enquiry">Write to us</Link></Button></StoreEmpty>
+        )}
+      </div>
+    </>
   );
 }

@@ -22,6 +22,8 @@ function mapDbProduct(row: any): Product {
     rating: specs.rating ? Number(specs.rating) : 4.5,
     reviews: specs.reviews ? Number(specs.reviews) : 0,
     badge: specs.badge || undefined,
+    stock: row.stock_quantity == null ? undefined : Number(row.stock_quantity),
+    createdAt: row.created_at,
   };
 }
 
@@ -30,7 +32,7 @@ export function useProducts() {
     queryKey: ["public-products"],
     queryFn: async () => {
       const data = await api.get("/products");
-      return (data || []).map(mapDbProduct);
+      return ((data || []) as any[]).map(mapDbProduct);
     },
     staleTime: 5 * 60 * 1000,
   });

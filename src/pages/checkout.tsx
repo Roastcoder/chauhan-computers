@@ -1,324 +1,197 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
-import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CreditCard, Lock, CheckCircle2 } from "lucide-react";
-import { useCart } from "@/lib/cart";
-import { useAuth } from "@/lib/auth";
-import { api } from "@/integrations/supabase/client";
-import { AnimatedSection } from "@/components/AnimatedSection";
+import { Link, Navigate } from "react-router-dom";
 import { toast } from "sonner";
-
+import { api } from "@/integrations/supabase/client";
+import { useAuth } from "@/lib/auth";
+import { useCart } from "@/lib/cart";
+import { errorMessage, formatPhone, formatPrice, phoneDigits, PHONE_PATTERN, PINCODE_PATTERN, telHref } from "@/lib/format";
+import { usePublicSetting, useStoreInfo } from "@/hooks/use-store-info";
+import { FormField } from "@/components/form-field";
 import { SEO } from "@/components/SEO";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+
+interface RazorpayResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+interface RazorpayInstance {
+  open: () => void;
+  on: (event: "payment.failed", cb: (r: { error: { description: string } }) => void) => void;
+}
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
+  }
+}
+
+type Address = { street: string; city: string; state: string; pincode: string; phone: string };
+
+function validate(a: Address) {
+  const e: Partial<Address> = {};
+  if (a.street.trim().length < 5) e.street = "Enter your house number, street and area.";
+  if (!a.city.trim()) e.city = "Enter your city.";
+  if (!a.state.trim()) e.state = "Enter your state.";
+  if (!PINCODE_PATTERN.test(a.pincode)) e.pincode = "Enter a 6 digit PIN code.";
+  if (!PHONE_PATTERN.test(phoneDigits(a.phone))) e.phone = "Enter a 10 digit mobile number.";
+  return e;
+}
 
 export default function Checkout() {
   const { items, total, clearCart } = useCart();
-  const { user, loading: authLoading } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
+  const store = useStoreInfo();
+  const razorpay = usePublicSetting<{ key_id?: string }>("razorpay_config", {});
+  const [address, setAddress] = useState<Address>({ street: "", city: "Jaipur", state: "Rajasthan", pincode: "", phone: phoneDigits(user?.phone) });
+  const [errors, setErrors] = useState<Partial<Address>>({});
+  const [step, setStep] = useState<"form" | "starting" | "paying" | "verifying" | "done">("form");
+  const [problem, setProblem] = useState("");
 
-  const { data: publicSettings } = useQuery({
-    queryKey: ["public-settings"],
-    queryFn: () => api.get("/settings/public"),
-  });
-
-  const razorpayConfig = (publicSettings as any[])?.find(s => s.key === "razorpay_config")?.value;
-  const razorpayKeyId = razorpayConfig?.key_id || import.meta.env.VITE_RAZORPAY_KEY_ID;
-
-  const [loading, setLoading] = useState(false);
-  const [address, setAddress] = useState({
-    street: "",
-    city: "",
-    state: "",
-    pincode: "",
-    phone: "",
-  });
-
-  const [orderComplete, setOrderComplete] = useState(false);
-
-  // While auth is loading, show a spinner
-  if (authLoading) {
+  if (step === "done") {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="w-12 h-12 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
+      <div data-chapter className="bg-ink text-white on-ink">
+        <SEO title="Order placed" description="Your order with Chauhan Computers." />
+        <div className="wrap py-20 lg:py-32">
+          <h1 className="display text-[clamp(3rem,9vw,8rem)]">Order placed. Thank you.</h1>
+          <p className="mt-6 max-w-[48ch] text-xl">We've received your payment. You can follow the order from your account, and we'll call if we need anything.</p>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button asChild size="lg" className="bg-white text-ink hover:bg-white/90"><Link to={user?.role === "customer" ? "/customer/orders" : "/"}>{user?.role === "customer" ? "See my orders" : "Back to home"}</Link></Button>
+            <Button asChild size="lg" className="bg-ink-border text-white hover:bg-ink-border/80"><Link to="/category/all">Keep shopping</Link></Button>
+          </div>
+        </div>
       </div>
     );
   }
+  if (!items.length) return <Navigate to="/cart" replace />;
 
-  // If cart is empty and order not complete, redirect to cart
-  if (items.length === 0 && !orderComplete) {
-    navigate("/cart");
-    return null;
-  }
+  const busy = step !== "form";
+  const field = (key: keyof Address) => ({
+    name: key,
+    value: address[key],
+    disabled: busy,
+    onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      setAddress({ ...address, [key]: e.target.value });
+      if (errors[key]) setErrors({ ...errors, [key]: undefined });
+    },
+  });
 
-  const handlePayment = async (e: React.FormEvent) => {
+  const pay = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-
-    if (!user) {
-      toast.error("Please login to proceed with checkout");
-      navigate("/login");
+    const found = validate(address);
+    setErrors(found);
+    const first = Object.keys(found)[0];
+    if (first) {
+      (e.currentTarget.elements.namedItem(first) as HTMLElement | null)?.focus();
       return;
     }
-
-    if (!address.street || !address.city || !address.state || !address.pincode || !address.phone) {
-      toast.error("Please fill in all address details");
+    if (!window.Razorpay) {
+      setProblem("The payment window did not load. Check your connection, refresh the page and try again.");
       return;
     }
-
-    setLoading(true);
-
+    setProblem("");
+    setStep("starting");
     try {
-      // 1. Create order on backend
-      const orderData = await api.post("/orders", {
+      const phone = phoneDigits(address.phone);
+      const order = await api.post("/orders", {
         amount: total,
         currency: "INR",
         receipt: `rcpt_${Date.now()}`,
-        shipping_address: `${address.street}, ${address.city}, ${address.state} - ${address.pincode}`,
-        customer_phone: address.phone,
-        items: items.map(i => ({
-          product_id: i.product.id,
-          price: i.product.price,
-          quantity: i.quantity
-        }))
+        shipping_address: `${address.street.trim()}, ${address.city.trim()}, ${address.state.trim()} - ${address.pincode}`,
+        customer_phone: phone,
+        items: items.map((i) => ({ product_id: i.product.id, price: i.product.price, quantity: i.quantity })),
       });
+      // The window can be closed after a payment went through; only an unpaid order is cancelled.
+      let paid = false;
+      const cancel = (body: object) => api.post(`/orders/${order.id}/cancel`, body).catch((err) => console.error("Could not cancel order", err));
 
-      // 2. Initialize Razorpay
-      const options = {
-        key: razorpayKeyId,
-        amount: orderData.amount,
-        currency: orderData.currency,
-        name: "Chauhan Computers",
-        description: "Test Transaction",
-        image: "https://via.placeholder.com/150", // Optional logo
-        order_id: orderData.id,
-        handler: async function (response: any) {
-          // 3. Verify payment on backend
+      const checkout = new window.Razorpay({
+        key: razorpay.key_id || import.meta.env.VITE_RAZORPAY_KEY_ID,
+        amount: order.amount,
+        currency: order.currency,
+        name: store.name,
+        description: `${items.length === 1 ? items[0].product.name : `${items.length} products`}`,
+        image: `${window.location.origin}/logo-cc.png`,
+        order_id: order.id,
+        prefill: { name: user?.full_name || "", email: user?.email, contact: phone },
+        theme: { color: "#0e0e0e" },
+        handler: async (response: RazorpayResponse) => {
+          paid = true;
+          setStep("verifying");
           try {
-            const verifyData = await api.post("/verify-payment", {
+            const result = await api.post("/verify-payment", {
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
             });
-
-            if (verifyData.success) {
-              toast.success("Payment successful!");
-              clearCart();
-              setOrderComplete(true);
-            } else {
-              toast.error("Payment verification failed");
-            }
-          } catch (err) {
-            console.error("Verification error:", err);
-            toast.error("Error verifying payment");
+            if (!result.success) throw new Error("not verified");
+            clearCart();
+            setStep("done");
+            window.scrollTo(0, 0);
+          } catch {
+            setStep("form");
+            setProblem(`We could not confirm your payment. If money left your account, don't pay again. Call us on ${formatPhone(store.phone)} with payment ID ${response.razorpay_payment_id}.`);
           }
-        },
-        prefill: {
-          name: user.full_name || "Customer",
-          email: user.email,
-          contact: address.phone,
-        },
-        theme: {
-          color: "#0f172a", // Primary color (slate-900)
         },
         modal: {
-          ondismiss: async function () {
-            setLoading(false);
-            toast.info("Payment cancelled");
-            try {
-              if (orderData.id) {
-                await api.post(`/orders/${orderData.id}/cancel`, {});
-              }
-            } catch (err) {
-              console.error("Error cancelling order:", err);
-            }
-          }
-        }
-      };
-
-      const rzp = new (window as any).Razorpay(options);
-      rzp.on("payment.failed", async function (response: any) {
-        setLoading(false);
-        toast.error(`Payment failed: ${response.error.description}`);
-        try {
-          if (orderData.id) {
-            await api.post(`/orders/${orderData.id}/cancel`, { status: 'failed' });
-          }
-        } catch (err) {
-          console.error("Error marking as failed:", err);
-        }
+          ondismiss: () => {
+            if (paid) return;
+            setStep("form");
+            toast("Payment cancelled", { description: "Your cart is still here." });
+            cancel({});
+          },
+        },
       });
-      rzp.open();
-    } catch (error: any) {
-      console.error("Checkout error:", error);
-      toast.error(error.message || "Something went wrong during checkout");
-    } finally {
-      setLoading(false);
+      checkout.on("payment.failed", (r) => {
+        setStep("form");
+        setProblem(`Payment failed: ${r.error.description}`);
+        cancel({ status: "failed" });
+      });
+      setStep("paying");
+      checkout.open();
+    } catch (err) {
+      setStep("form");
+      setProblem(errorMessage(err));
     }
   };
 
-  if (orderComplete) {
-    return (
-      <div className="min-h-[70vh] flex flex-col items-center justify-center px-6 text-center">
-        <SEO title="Order Confirmed" description="Thank you for your purchase from Chauhan Computers. Your order has been placed successfully." />
-        <motion.div
-          initial={{ scale: 0 }}
-          animate={{ scale: 1 }}
-          className="w-20 h-20 bg-green-500/10 text-green-500 rounded-full flex items-center justify-center mb-6"
-        >
-          <CheckCircle2 className="w-10 h-10" />
-        </motion.div>
-        <h1 className="text-3xl font-bold text-foreground mb-4">Order Confirmed!</h1>
-        <p className="text-muted-foreground mb-8 max-w-md">
-          Thank you for your purchase. Your order has been placed successfully and we will process it right away.
-        </p>
-        <Link
-          to="/"
-          className="px-8 py-4 bg-primary text-primary-foreground rounded-full font-medium hover:opacity-90 transition-opacity"
-        >
-          Continue Shopping
-        </Link>
-      </div>
-    );
-  }
+  const button = { form: `Pay ${formatPrice(total)}`, starting: "Opening payment", paying: "Waiting for payment", verifying: "Confirming payment", done: "" }[step];
 
   return (
-    <div className="min-h-screen bg-background">
-      <SEO title="Checkout" description="Securely complete your purchase of laptops and tech accessories at Chauhan Computers." />
-      <div className="max-w-[1440px] mx-auto px-6 py-12">
-        <AnimatedSection>
-          <Link to="/cart" className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground mb-8 transition-colors">
-            <ArrowLeft className="w-4 h-4" />
-            Back to Cart
-          </Link>
-          <h1 className="text-4xl font-semibold tracking-tight text-foreground mb-8">Checkout</h1>
-        </AnimatedSection>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-12">
-          {/* Checkout Form */}
-          <div className="lg:col-span-2 space-y-8">
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="bg-surface rounded-3xl p-8"
-            >
-              <h2 className="text-2xl font-semibold text-foreground mb-6">Shipping Information</h2>
-              <form id="checkout-form" onSubmit={handlePayment} className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="md:col-span-2">
-                    <label className="text-sm font-medium text-foreground mb-1.5 block">Street Address</label>
-                    <input
-                      type="text"
-                      required
-                      value={address.street}
-                      onChange={(e) => setAddress({ ...address, street: e.target.value })}
-                      className="w-full px-4 py-3 bg-background rounded-xl border border-border focus:ring-2 focus:ring-primary/20 outline-none"
-                      placeholder="123 Main St"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium text-foreground mb-1.5 block">City</label>
-                    <input
-                      type="text"
-                      required
-                      value={address.city}
-                      onChange={(e) => setAddress({ ...address, city: e.target.value })}
-                      className="w-full px-4 py-3 bg-background rounded-xl border border-border focus:ring-2 focus:ring-primary/20 outline-none"
-                      placeholder="Jaipur"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium text-foreground mb-1.5 block">State</label>
-                    <input
-                      type="text"
-                      required
-                      value={address.state}
-                      onChange={(e) => setAddress({ ...address, state: e.target.value })}
-                      className="w-full px-4 py-3 bg-background rounded-xl border border-border focus:ring-2 focus:ring-primary/20 outline-none"
-                      placeholder="Rajasthan"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium text-foreground mb-1.5 block">Pincode</label>
-                    <input
-                      type="text"
-                      required
-                      value={address.pincode}
-                      onChange={(e) => setAddress({ ...address, pincode: e.target.value })}
-                      className="w-full px-4 py-3 bg-background rounded-xl border border-border focus:ring-2 focus:ring-primary/20 outline-none"
-                      placeholder="302001"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium text-foreground mb-1.5 block">Phone Number</label>
-                    <input
-                      type="tel"
-                      required
-                      value={address.phone}
-                      onChange={(e) => setAddress({ ...address, phone: e.target.value })}
-                      className="w-full px-4 py-3 bg-background rounded-xl border border-border focus:ring-2 focus:ring-primary/20 outline-none"
-                      placeholder="9876543210"
-                    />
-                  </div>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-
-          {/* Order Summary */}
-          <div className="lg:sticky lg:top-24 lg:self-start">
-            <div className="bg-surface rounded-3xl p-8">
-              <h2 className="text-lg font-semibold text-foreground mb-6">Order Summary</h2>
-
-              <div className="space-y-4 mb-6">
-                {items.map((item) => (
-                  <div key={item.product.id} className="flex justify-between text-sm">
-                    <span className="text-muted-foreground">
-                      {item.quantity}x {item.product.name}
-                    </span>
-                    <span className="font-medium text-foreground tabular-nums">
-                      ₹{(item.product.price * item.quantity).toLocaleString()}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="space-y-3 mb-6 pt-6 border-t border-border">
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Subtotal</span>
-                  <span className="font-medium text-foreground tabular-nums">₹{total.toLocaleString()}</span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Shipping</span>
-                  <span className="font-medium text-foreground">Free</span>
-                </div>
-                <div className="border-t border-border pt-3 flex justify-between">
-                  <span className="font-semibold text-foreground">Total</span>
-                  <span className="font-semibold text-foreground tabular-nums text-lg">₹{total.toLocaleString()}</span>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                form="checkout-form"
-                disabled={loading}
-                className="w-full py-4 bg-primary text-primary-foreground rounded-full font-medium hover:opacity-90 transition-opacity flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {loading ? (
-                  <div className="w-5 h-5 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <CreditCard className="w-5 h-5" />
-                    Pay ₹{total.toLocaleString()}
-                  </>
-                )}
-              </button>
-
-              <div className="mt-4 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-                <Lock className="w-3.5 h-3.5" />
-                Secure Payments by Razorpay
-              </div>
+    <div data-chapter className="bg-canvas">
+      <SEO title="Checkout" description="Checkout at Chauhan Computers." />
+      <div className="wrap pb-16 pt-8 lg:pb-24 lg:pt-14">
+        <h1 className="display text-[clamp(3rem,8vw,7rem)]">Checkout</h1>
+        <form onSubmit={pay} noValidate className="mt-8 grid gap-6 lg:grid-cols-[1fr_24rem] lg:items-start">
+          <section className="card p-5 sm:p-8" aria-labelledby="address">
+            <h2 id="address" className="text-2xl font-semibold">Where should it go?</h2>
+            <div className="mt-6 grid gap-5 sm:grid-cols-2">
+              <FormField label="House number, street and area" error={errors.street} className="sm:col-span-2"><Textarea rows={2} autoComplete="street-address" {...field("street")} /></FormField>
+              <FormField label="PIN code" error={errors.pincode}><Input inputMode="numeric" maxLength={6} autoComplete="postal-code" {...field("pincode")} /></FormField>
+              <FormField label="City" error={errors.city}><Input autoComplete="address-level2" {...field("city")} /></FormField>
+              <FormField label="State" error={errors.state}><Input autoComplete="address-level1" {...field("state")} /></FormField>
+              <FormField label="Mobile number" hint="For delivery updates." error={errors.phone}><Input type="tel" inputMode="tel" autoComplete="tel-national" {...field("phone")} /></FormField>
             </div>
-          </div>
-        </div>
+          </section>
+
+          <section className="card p-6 lg:sticky lg:top-24" aria-labelledby="order">
+            <div className="flex items-baseline justify-between"><h2 id="order" className="text-2xl font-semibold">Your order</h2><Link to="/cart" className="inline-flex min-h-11 items-center font-medium underline underline-offset-4">Edit</Link></div>
+            <ul className="mt-2 divide-y">
+              {items.map(({ product, quantity }) => (
+                <li key={product.id} className="flex items-center gap-3 py-3">
+                  {product.image && <img src={product.image} alt="" className="h-14 w-14 shrink-0 rounded-md bg-canvas object-contain p-1.5 mix-blend-multiply" />}
+                  <span className="min-w-0 flex-1"><span className="line-clamp-2 text-sm font-medium">{product.name}</span><span className="text-sm text-muted-foreground">Quantity {quantity}</span></span>
+                  <span className="text-sm font-semibold tabular-nums">{formatPrice(product.price * quantity)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="flex justify-between border-t pt-4 text-xl font-semibold tabular-nums"><span>Total</span><span>{formatPrice(total)}</span></p>
+            {problem && <p role="alert" className="mt-4 rounded-md bg-danger-soft p-4 text-sm font-medium text-danger">{problem}</p>}
+            <Button type="submit" size="lg" className="mt-6 w-full" disabled={busy}>{button}</Button>
+            <p className="mt-3 text-sm text-muted-foreground">Payment is taken by Razorpay. Need help? Call <a href={telHref(store.phone)} className="font-medium text-foreground underline underline-offset-4">{formatPhone(store.phone)}</a>.</p>
+          </section>
+        </form>
       </div>
     </div>
   );
